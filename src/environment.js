@@ -6,7 +6,7 @@ export async function loadTextures(names, onProgress) {
   await Promise.all(names.map(async k => { const t = await l.loadAsync(new URL(`../assets/${k}.webp`, import.meta.url).href); t.anisotropy = 8; tex[k] = t; onProgress?.(++n / names.length); }));
 }
 const DIR = 'vec2 skyUv(vec3 d){return vec2(atan(d.x,-d.z)/6.2831853+.5,asin(clamp(d.y,-1.,1.))/3.14159265+.5);}';
-/** Paints the sky once into a texture. mood: 0 storm on the left and clear on the right, -1 pirate sunset, 1 marine morning. */
+/** Paints the sky once into a texture. mood: 0 storm on the left and clear on the right, -1 pirate sunset, 1 marine morning, 2 starry night. */
 export function bakeSky(renderer, mood) {
   const rt = new THREE.WebGLRenderTarget(4096, 2048, { depthBuffer: false });
   const m = new THREE.ShaderMaterial({ uniforms: { mood: { value: mood } }, depthTest: false, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: `
@@ -27,6 +27,11 @@ c+=mix(vec3(1.,.9,.62),vec3(1.,.45,.16),s)*(pow(sd,9.)*.4+pow(sd,90.)*.55);c=mix
 if(d.y>-.02){float k=dens(d,s),l=dens(normalize(d+sun*.055+vec3(0.,.03,0.)),s);float lit=clamp(k-l+.38,0.,1.);lit=mix(lit,smoothstep(.25,.62,lit),.7);
 vec3 cs=mix(vec3(.6,.73,.9),vec3(.1,.13,.21),s),cl=mix(vec3(1.,.98,.94),mix(vec3(.3,.39,.49),vec3(1.,.55,.3),pow(sd,2.)*smoothstep(.55,.05,y)),s);
 c=mix(c,mix(cs,cl,lit)+pow(sd,14.)*vec3(.5,.28,.1),k*smoothstep(-.01,.05,d.y)*.96);}
+if(mood>1.5){ // clear night over Rookie Island: deep blue, a bright band on the sea line, stars, moon, low clouds
+c=mix(mix(vec3(.16,.46,.86),vec3(.05,.13,.40),smoothstep(0.,.16,y)),vec3(.018,.03,.13),smoothstep(.1,.62,y));
+vec3 g=d*130.,id=floor(g);float r=h(id+3.3);c+=vec3(.85,.92,1.)*step(.985,r)*smoothstep(.34,.05,length(fract(g)-.5))*smoothstep(.06,.25,y)*(.35+.65*h(id));
+vec3 mo=normalize(vec3(-.45,.62,-.55));float md=dot(d,mo);c+=vec3(.45,.6,1.)*(pow(max(md,0.),60.)*.28);c=mix(c,vec3(.97,.98,1.)-.12*smoothstep(.45,.7,n(d*60.)),smoothstep(.9986,.9989,md));
+float k=smoothstep(.56,.72,fbm(vec3(d.x*4.,d.y*13.,d.z*4.)+9.)+.10)*smoothstep(-.01,.03,d.y)*smoothstep(.24,.07,d.y);c=mix(c,mix(vec3(.14,.32,.66),vec3(.55,.76,1.),smoothstep(.02,.16,d.y)),k*.7);}
 gl_FragColor=vec4(clamp(c,0.,1.),1.);}` });
   const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), m); q.frustumCulled = false; const cam = new THREE.Camera(), old = renderer.getRenderTarget(), xr = renderer.xr.enabled; renderer.xr.enabled = false; // paint with the plain camera even during a VR session
   renderer.setRenderTarget(rt); renderer.render(q, cam); renderer.setRenderTarget(old); renderer.xr.enabled = xr; m.dispose(); q.geometry.dispose();
@@ -44,7 +49,10 @@ export function makeOcean(map, level, bright = 0) {
     vertexShader: 'varying vec3 w;void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
     fragmentShader: `varying vec3 w;uniform sampler2D map;uniform float t;${DIR}
 vec2 wv(vec2 p,vec2 d,float k,float s,float a){float f=dot(p,d)*k+t*s;return d*a*(cos(f)+.35*cos(2.*f+1.3));}
-uniform float bright;void main(){vec3 v=w-cameraPosition;float L=length(v);v/=L;vec2 p=w.xz+vec2(sin(w.z*.21+t*.3),cos(w.x*.17+t*.25))*.7;float far=1./(1.+L*.022);
+uniform float bright;vec2 cell(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=vec2(x,y);vec2 o=fract(sin(vec2(dot(i+g,vec2(127.1,311.7)),dot(i+g,vec2(269.5,183.3))))*43758.5453);float d=length(g+.5+.42*sin(t*.35+6.283*o)-f);if(d<a){b=a;a=d;}else b=min(b,d);}return vec2(a,b);}
+void main(){vec3 v=w-cameraPosition;float L=length(v);if(bright>1.5){ // drawn, cartoon water: flat blue with drifting white foam lines
+vec2 q=w.xz*.052+vec2(sin(w.z*.05+t*.12),cos(w.x*.06+t*.1))*.35;vec2 e=cell(q);float ln=smoothstep(.055,.03+.02*smoothstep(40.,200.,L),e.y-e.x)*smoothstep(330.,60.,L);
+vec3 u=v/L;vec3 c=mix(vec3(.04,.30,.62),vec3(.10,.46,.82),smoothstep(.2,.75,e.x));c=mix(c,vec3(.20,.56,.90),smoothstep(50.,300.,L)*.6);c=mix(c,vec3(.72,.92,1.),ln*.85);vec3 z=texture2D(map,skyUv(normalize(vec3(u.x,.012,u.z)))).rgb;c=mix(c,z,smoothstep(180.,390.,L));gl_FragColor=vec4(c,1.);return;}v/=L;vec2 p=w.xz+vec2(sin(w.z*.21+t*.3),cos(w.x*.17+t*.25))*.7;float far=1./(1.+L*.022);
 vec2 g=wv(p,vec2(.8,.6),.32,.7,.13)+wv(p,vec2(-.5,.86),.55,.95,.11)+wv(p,vec2(.2,-.98),1.1,1.4,.09)+(wv(p,vec2(.93,-.36),2.3,2.,.08)+wv(p,vec2(-.7,-.7),4.1,2.7,.06))*far;
 g*=mix(.35,1.,far);vec3 n=normalize(vec3(-g.x,1.,-g.y));vec3 r=reflect(v,n);r.y=abs(r.y)+.015;vec3 sky=texture2D(map,skyUv(normalize(r))).rgb;
 float fr=.06+.94*pow(1.-max(dot(-v,n),0.),4.);float sx=mix(smoothstep(-.6,.6,v.x),1.,bright);

@@ -130,7 +130,7 @@ export class SelectionScreen {
     const im = new THREE.InstancedMesh(post.scale(.26, 1, .26), brass, pts.length), M = new THREE.Matrix4(); pts.forEach((p, i) => im.setMatrixAt(i, M.makeTranslation(p[0], .1, p[1]))); im.computeBoundingSphere(); g.add(im);
     this.lanterns = []; for (const s of [-1, 1]) { add(new THREE.BoxGeometry(.5, 1.1, .5), stone, s * 4.4, .5, -3.3); add(new THREE.BoxGeometry(.62, .1, .62), stone, s * 4.4, 1.08, -3.3); const l = lantern(); l.position.set(s * 4.4, 1.34, -3.3); l.scale.setScalar(1.5); g.add(l); this.lanterns.push(l); }
     const town = harborTown(); town.position.set(0, -15.6, -47); g.add(town);
-    const a = shipCard('pirate-ship', 46), b = shipCard('marine-ship', 46); a.position.set(-74, -17.2, -100); b.position.set(74, -17.2, -100); a.rotation.y = .6; b.rotation.y = -.6; this.ships = [a, b]; g.add(a, b); this.group.add(g);
+    const a = shipCard('pirate-ship', 46), b = shipCard('marine-ship', 46); a.position.set(-74, -17.2, -100); b.position.set(74, -17.2, -100); a.rotation.y = .6; b.rotation.y = -.6; this.ships = [a, b]; g.add(a, b); this.deck = g; this.group.add(g);
   }
   #motes() {
     const n = 150, p = new Float32Array(n * 3), c = new Float32Array(n * 3), s = new Float32Array(n); for (let i = 0; i < n; i++) { const x = (Math.random() - .5) * 9; p.set([x, Math.random() * 4, -1.6 - Math.random() * 4], i * 3); new THREE.Color(x < 0 ? '#ffd08a' : '#ffffff').convertLinearToSRGB().toArray(c, i * 3); s[i] = Math.random(); }
@@ -143,7 +143,7 @@ export class SelectionScreen {
     this.sparks = new THREE.Points(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 }, c: { value: new THREE.Color() } }, vertexShader: 'attribute vec3 d;uniform float k;void main(){vec3 p=position+d*(1.-exp(-k*2.6))*1.1;p.y-=k*k*.35;vec4 m=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*m;gl_PointSize=30.*exp(-k*1.3)/-m.z*2.;}', fragmentShader: 'uniform vec3 c;uniform float k;void main(){float d=length(gl_PointCoord-.5);gl_FragColor=vec4((c+smoothstep(.2,.0,d))*smoothstep(.5,.0,d)*exp(-k*1.2),1.);}' })); this.sparks.visible = false; this.sparks.frustumCulled = false; this.sparks.renderOrder = 10; this.ui.add(this.sparks);
     this.ring = glow(1, '#fff', 0); this.ring.renderOrder = 1; this.ui.add(this.ring);
   }
-  setEyeHeight(y) { this.ui.position.y = y - .2; }
+  setEyeHeight(y) { this.ui.position.y = y - .2; this.deck.position.y = Math.min(0, y - 1.5); } // seated or shorter: the deck drops, so the panels never sink into the boards
   select(panel, pointer) {
     if (this.phase !== 'idle') return;
     this.phase = 'chosen'; this.clock = 0; this.chosen = panel; this.pointers.enabled = false; this.saved = factions.choose(panel.f.id);

@@ -24,8 +24,8 @@ export class Pointers {
       fragmentShader: 'varying float z;uniform vec3 c;uniform float k;void main(){gl_FragColor=vec4(c,k*smoothstep(0.,.05,z)*(1.-z*.55));}' }));
     const dot = new THREE.Group();
     dot.add(new THREE.Mesh(new THREE.CircleGeometry(.011, 24), new THREE.MeshBasicMaterial({ color: '#fff', depthTest: false, transparent: true, toneMapped: false })), new THREE.Mesh(new THREE.RingGeometry(.018, .023, 32), new THREE.MeshBasicMaterial({ color: '#ffcf6b', depthTest: false, transparent: true, toneMapped: false })));
-    dot.children.forEach(m => { m.renderOrder = 60; }); dot.visible = false; node.add(beam, dot); grip.add(controllerModel());
-    const p = { kind: 'xr', node, beam, dot, source: null, over: null, down: null };
+    dot.children.forEach(m => { m.renderOrder = 60; }); dot.visible = false; node.add(beam, dot); const model = controllerModel(); grip.add(model);
+    const p = { kind: 'xr', node, grip, model, beam, dot, source: null, over: null, down: null };
     node.visible = grip.visible = false;
     node.addEventListener('connected', (e) => { p.source = e.data; });
     node.addEventListener('disconnected', () => { p.source = null; if (p.over) p.over.onHover?.(false, p); p.over = p.down = null; });

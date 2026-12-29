@@ -1,4 +1,4 @@
-// All sound is synthesised, so there are no audio files to load.
+// Sound effects are synthesised; the island music is a recording (made by tools/music.py).
 let ac, out, noiseBuf;
 export function unlock() {
   if (!ac) {
@@ -8,6 +8,7 @@ export function unlock() {
     ocean();
   }
   if (ac.state === 'suspended') ac.resume().catch(() => {});
+  if (playing) music.play(); // a returning player reaches the island before the browser allows sound
 }
 const ready = () => ac && ac.state === 'running';
 function env(t, a, peak, d) { const g = ac.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(.0001, t + a + d); g.connect(out); return g; }
@@ -35,5 +36,21 @@ export const sfx = {
     const roots = f === 'marines' ? [[0, [261.6, 329.6, 392]], [.18, [293.7, 392, 493.9]], [.4, [261.6, 392, 523.3, 659.3]]] : [[0, [146.8, 220, 293.7]], [.2, [174.6, 261.6, 349.2]], [.44, [146.8, 220, 293.7, 349.2, 440]]];
     roots.forEach(([dt, ch], i) => ch.forEach(n => { const last = i === 2; for (const k of [.997, 1.003]) tone('sawtooth', n * k, n * k, t + .12 + dt, .04, .055, last ? 1.7 : .2, f === 'marines' ? 2600 : 1800); }));
   },
+  swing(k = 1) { if (!ready()) return; noise(ac.currentTime, .03, .16 * k, .16, 'bandpass', 900, 3200, 1.2); },
+  step(run) { if (!ready()) return; noise(ac.currentTime, .004, run ? .075 : .045, .07, 'lowpass', 900, 240); },
+  jump() { if (!ready()) return; noise(ac.currentTime, .02, .07, .16, 'bandpass', 500, 1400); },
+  land() { if (!ready()) return; tone('sine', 120, 55, ac.currentTime, .004, .28, .14); noise(ac.currentTime, .004, .12, .1, 'lowpass', 1100, 260); },
   whoosh() { if (!ready()) return; noise(ac.currentTime, .5, .2, .9, 'bandpass', 250, 1500, .8); },
+};
+// ---- music ----
+const LOOP = 116.10068027210885, PAD = .25; let song, playing = false, node; // LOOP is printed by tools/music.py; the file carries PAD spare seconds at both ends
+export const music = {
+  async play() {
+    playing = true; if (!ac || node) return;
+    try { song ||= fetch(new URL('../assets/rookie-island.mp3', import.meta.url)).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }).then(b => ac.decodeAudioData(b)); const buf = await song; if (!playing || node) return;
+      const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; s.loop = true; s.loopStart = PAD; s.loopEnd = PAD + LOOP; g.gain.setValueAtTime(.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(.5, ac.currentTime + 3); s.connect(g).connect(out); s.start(0, PAD); node = { s, g };
+    } catch (e) { song = null; console.warn('Music could not be loaded', e); }
+  },
+  stop() { playing = false; if (!node) return; const { s, g } = node; node = null; g.gain.cancelScheduledValues(ac.currentTime); g.gain.setTargetAtTime(0, ac.currentTime, .4); s.stop(ac.currentTime + 2); },
+  get on() { return !!node; }, wanted: () => playing,
 };

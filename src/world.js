@@ -1,74 +1,117 @@
 import * as THREE from 'three';
 import { FACTIONS, factions } from './faction.js';
-import { tex, bakeSky, makeSky, makeOcean, canvasTex, woodMat, lantern, shipCard } from './environment.js';
-// Starter port for each faction: the place the selection screen fades into. Replace or extend this with the real game.
+import { tex, bakeSky, makeSky, makeOcean, canvasTex, woodMat, shipCard } from './environment.js';
+import { buildIsland, ground, collide, canStand, SEA, ARENA } from './island.js';
+import { Avatar } from './avatar.js';
+import { EYE, OPTIONS, PRESETS, cleanLook, loadLook, saveLook } from './character.js';
+import { sfx, music } from './audio.js';
+// Rookie Island: walking, jumping, sword, your own body, the wardrobe and the islanders.
+const { sin, cos, PI, abs, min, max, hypot } = Math, clamp = THREE.MathUtils.clamp, UP = THREE.Object3D.DEFAULT_UP, wrap = (a) => Math.atan2(sin(a), cos(a)), GREEN = '#46f04a';
+const L = (hair, hairColor, face, eyes, skin, outfit, colors, extra, body) => ({ hair, hairColor, face, eyes, skin, outfit, colors, extra, body });
+const BANDITS = [L(5, 1, 2, 4, 2, 0, 3, 1, 0), L(2, 0, 2, 2, 1, 3, 4, 3, 0)];
+const FOLK = [ // name, tag, colour, x, z, facing, stance, look
+  ['Quest Giver', '?', '#ffd43a', 26.4, 15.4, 2.1, 'wave', L(2, 1, 1, 1, 1, 1, 4, 0, 0)], ['Fruit Seller', '$', GREEN, -30.2, 21.4, -2.3, 'hip', L(4, 3, 3, 1, 2, 2, 5, 0, 1)], ['Sword Seller', '$', GREEN, -38.8, 32.6, -2.0, 'cross', L(5, 4, 2, 0, 3, 0, 1, 3, 0)],
+  ['Boat Seller', '$', GREEN, -26, 93, .1, 'wave', L(1, 0, 0, 5, 3, 3, 4, 1, 1)], ['Boat Seller', '$', GREEN, -12, 115, -.4, 'cross', L(0, 2, 1, 1, 0, 2, 2, 1, 0)], ['Marine Recruiter', '!', '#f4f8ff', -49, 53, -1.2, 'hip', L(2, 3, 1, 0, 0, 1, 2, 0, 0)],
+  ...[0, 1, 2, 3, 4].map(i => ['Bandit', '', '#ff8a6a', ARENA.x + cos(i * 1.26) * 10, ARENA.z + sin(i * 1.26) * 10, i, 'bandit', BANDITS[i % 2]]),
+];
+let island, folk; // built once behind the loading bar, then kept for the whole visit
+export async function prepareWorld(onProgress) {
+  const rest = () => new Promise(r => setTimeout(r)); island = buildIsland(); onProgress?.(.3); await rest(); folk = [];
+  for (const [i, [name, tag, color, x, z, yaw, stance, look]] of FOLK.entries()) { const a = new Avatar(look, { ground, sheet: 256 }); a.place(x, ground(x, z, 0), z, yaw); a.home0 = { x, z, yaw }; a.kind = stance; a.stance = stance === 'bandit' ? null : stance; a.sword.visible = stance === 'bandit'; a.goal = null; a.wait = i; a.tag = label(name, tag, color); a.root.add(a.tag); folk.push(a); onProgress?.(.3 + .7 * (i + 1) / FOLK.length); await rest(); }
+}
+function label(name, tag, color) {
+  const g = new THREE.Group(), t = canvasTex(512, 256, (c) => { c.textAlign = 'center'; c.lineJoin = 'round'; c.strokeStyle = '#101018'; c.fillStyle = color; if (tag) { c.font = '150px "Germania One"'; c.lineWidth = 20; c.strokeText(tag, 256, 130); c.fillText(tag, 256, 130); } c.font = '700 56px "Barlow Semi Condensed"'; c.lineWidth = 12; c.strokeText(name, 256, 220); c.fillStyle = '#fff'; c.fillText(name, 256, 220); });
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); s.scale.set(1.2, .6, 1); s.position.y = 2.22; g.add(s);
+  if (tag) { const r = new THREE.Mesh(new THREE.RingGeometry(.82, 1, 48).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .75, depthWrite: false })); r.position.y = .06; g.add(r); g.ring = r; } return g;
+}
 export class World {
   constructor({ renderer, pointers, rig, camera, onLeave }) {
-    const id = this.id = factions.current, f = FACTIONS[id], pir = id === 'pirates'; Object.assign(this, { renderer, pointers, rig, camera, onLeave }); this.t = 0; this.keys = new Set(); const g = this.group = new THREE.Group();
-    this.skyMap = bakeSky(renderer, pir ? -1 : 1); g.add(makeSky(this.skyMap), makeOcean(this.skyMap, -1.1, pir ? 0 : 1));
-    g.add(new THREE.HemisphereLight(pir ? '#ffc9a0' : '#d6ecff', '#6b5138', pir ? 1.1 : 1)); const sun = new THREE.DirectionalLight(pir ? '#ffc08c' : '#fff2d2', pir ? 2.2 : 2); sun.position.set(pir ? -5 : 7, 8, 6); g.add(sun);
-    const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: .85, ...o }), add = (geo, m, x, y, z, ry = 0, p = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.y = ry; p.add(o); return o; };
-    const gold = std('#e0ab4a', { metalness: .8, roughness: .35 }), dark = woodMat(.2, 1, '#9a7460');
-    // island
-    const isl = new THREE.CylinderGeometry(17, 24, 2.4, 56, 3), v = isl.attributes.position; for (let i = 0; i < v.count; i++) { const a = Math.atan2(v.getZ(i), v.getX(i)), r = Math.hypot(v.getX(i), v.getZ(i)); if (r > 1) { const k = 1 + .05 * Math.sin(a * 5) + .04 * Math.sin(a * 9 + 1); v.setX(i, v.getX(i) * k); v.setZ(i, v.getZ(i) * k); } } isl.computeVertexNormals(); add(isl, std(pir ? '#d9a868' : '#efdcae'), 0, -1.22, -27);
-    add(new THREE.CylinderGeometry(12.5, 13.2, .12, 48), std(pir ? '#5f7a3d' : '#6fae4f'), 0, .02, -28); add(new THREE.BoxGeometry(2.6, .06, 14), pir ? woodMat(1, 4, '#caa27c') : std('#e7e2d4'), 0, .07, -20);
-    // pier
-    add(new THREE.BoxGeometry(3.4, .16, 16), woodMat(1.6, 5), 0, -.08, -5); for (let i = 0; i < 6; i++) for (const s of [-1, 1]) add(new THREE.CylinderGeometry(.13, .15, 3, 10), dark, s * 1.75, -.7, 2.5 - i * 3);
-    for (const [x, z] of [[-1.75, -.5], [1.75, -6.5], [-1.75, -9.5], [1.75, 2.5]]) { const l = lantern(); l.position.set(x, .98, z); g.add(l); }
-    // banners
-    this.cloth = []; const flag = canvasTex(512, 768, (c) => { c.fillStyle = pir ? '#8e1428' : '#173f8c'; c.beginPath(); c.moveTo(0, 0); c.lineTo(512, 0); c.lineTo(512, 768); c.lineTo(256, 640); c.lineTo(0, 768); c.fill(); c.strokeStyle = '#f0c05a'; c.lineWidth = 22; c.beginPath(); c.moveTo(24, 0); c.lineTo(24, 726); c.lineTo(256, 608); c.lineTo(488, 726); c.lineTo(488, 0); c.stroke(); c.drawImage(tex['emblem-' + id].image, 66, 90, 380, 380); });
-    const banner = (x, z, s) => { const y = 4.4 * s; add(new THREE.CylinderGeometry(.07, .09, y, 10), dark, x, y / 2, z); add(new THREE.SphereGeometry(.14, 16, 12), gold, x, y + .1, z); add(new THREE.BoxGeometry(1.7 * s, .07, .07), gold, x, y - .25, z + .1); const m = add(new THREE.PlaneGeometry(1.5 * s, 2.25 * s, 8, 14), new THREE.MeshStandardMaterial({ map: flag, side: THREE.DoubleSide, alphaTest: .5, roughness: .9 }), x, y - .25 - 1.125 * s, z + .12); m.userData = { base: m.geometry.attributes.position.array.slice(), h: 1.125 * s }; this.cloth.push(m); };
-    banner(-2.5, -13, 1); banner(2.5, -13, 1); banner(-3.4, -22, 1.3); banner(3.4, -22, 1.3);
-    // palms
-    const leaf = new THREE.PlaneGeometry(.75, 2.6, 2, 8); { const p = leaf.attributes.position; for (let i = 0; i < p.count; i++) { const k = (p.getY(i) + 1.3) / 2.6, w = Math.sin(Math.PI * Math.min(1, k * .92 + .08)); p.setXYZ(i, p.getX(i) * w, .55 * k - 1.35 * k * k - Math.abs(p.getX(i)) * .45, k * 2.5); } leaf.computeVertexNormals(); } const lm = std(pir ? '#4d7a35' : '#4fa03f', { side: THREE.DoubleSide }), bark = std('#8d6641');
-    const palm = (x, z, h) => { const c = new THREE.QuadraticBezierCurve3(new THREE.Vector3(x, -.2, z), new THREE.Vector3(x + .2, h * .6, z), new THREE.Vector3(x + h * .22, h, z + .3)); g.add(new THREE.Mesh(new THREE.TubeGeometry(c, 12, .15, 8), bark)); for (let i = 0; i < 9; i++) { const o = add(leaf, lm, x + h * .22, h, z + .3, i * .7 + x); o.rotation.x = i % 2 ? .15 : -.12; } };
-    [[-9, -18, 5], [9.5, -19, 5.6], [-13, -24, 6.2], [13, -25, 5.4], [-7, -36, 6.6], [8, -37, 6.4], [-5.5, -15.5, 4.3]].forEach(a => palm(...a));
-    const doorT = std('#1a1216'), win = new THREE.MeshBasicMaterial({ color: '#ffcc70' });
-    if (pir) { // shanty town and lookout
-      const wall = woodMat(1.4, .8, '#c79c78'), roof = std('#8e2430'), roof2 = std('#1f6f74');
-      const hut = (x, z, w, h, d, ry, r) => { const o = new THREE.Group(); o.position.set(x, 0, z); o.rotation.y = ry; g.add(o); add(new THREE.BoxGeometry(w, h, d), wall, 0, h / 2, 0, 0, o); const s = new THREE.Shape(); s.moveTo(-w / 2 - .4, 0); s.lineTo(0, h * .62); s.lineTo(w / 2 + .4, 0); add(new THREE.ExtrudeGeometry(s, { depth: d + .7, bevelEnabled: false }), r, 0, h, -d / 2 - .35, 0, o); add(new THREE.BoxGeometry(.95, 1.9, .1), doorT, 0, .95, d / 2 + .02, 0, o); for (const k of [-1, 1]) { add(new THREE.BoxGeometry(.75, .75, .08), dark, k * w * .32, h * .55, d / 2 + .02, 0, o); add(new THREE.BoxGeometry(.58, .58, .1), win, k * w * .32, h * .55, d / 2 + .03, 0, o); } for (const a of [-1, 1]) add(new THREE.BoxGeometry(.18, h, .18), dark, a * w / 2, h / 2, d / 2, 0, o); };
-      hut(-7, -25, 4.4, 2.9, 3.6, .5, roof); hut(7, -25, 4.4, 2.9, 3.6, -.5, roof2); hut(0, -33, 8, 4.4, 5, 0, roof); hut(-11, -30, 3.6, 2.6, 3, .9, roof2); hut(11, -31, 3.6, 2.6, 3, -.9, roof);
-      add(new THREE.CylinderGeometry(.2, .3, 11, 10), dark, 5.5, 5.5, -32.5); add(new THREE.CylinderGeometry(1.1, .8, 1.1, 12, 1), wall, 5.5, 9.6, -32.5);
-    } else { // fortress
-      const wall = std('#f3f6fc', { roughness: .7 }), trim = std('#1f4c9c'), roof = std('#23539f'); const box = (w, h, d, m, x, y, z) => add(new THREE.BoxGeometry(w, h, d), m, x, y, z);
-      box(9, 4.2, 1.2, wall, -7.2, 2.1, -31); box(9, 4.2, 1.2, wall, 7.2, 2.1, -31); box(23.4, .35, 1.4, trim, 0, 3.9, -31); box(5.4, 1.4, 1.2, wall, 0, 4.7, -31); for (let i = 0; i < 16; i++) box(.75, .6, 1.2, wall, -11.4 + i * 1.52, i > 5 && i < 10 ? 5.7 : 4.5, -31);
-      const tower = (x, z, r, h) => { add(new THREE.CylinderGeometry(r, r * 1.12, h, 24), wall, x, h / 2, z); add(new THREE.CylinderGeometry(r * 1.16, r * 1.16, .5, 24), trim, x, h, z); add(new THREE.ConeGeometry(r * 1.25, r * 1.9, 24), roof, x, h + .25 + r * .95, z); add(new THREE.SphereGeometry(.16, 12, 8), gold, x, h + .3 + r * 1.9, z); for (let k = 0; k < Math.floor(h / 2.3); k++) box(.4, .85, .2, std('#143064'), x, 1.9 + k * 2.1, z + r * 1.04); };
-      tower(-11.8, -30.5, 1.9, 7); tower(11.8, -30.5, 1.9, 7); tower(-3.4, -31, 1.25, 6.2); tower(3.4, -31, 1.25, 6.2); tower(0, -37, 3.4, 12); box(12, 6, 6, wall, 0, 3, -37); box(12.4, .4, 6.4, trim, 0, 6.1, -37);
-      const sh = add(new THREE.CircleGeometry(1, 40), new THREE.MeshBasicMaterial({ map: tex['emblem-marines'], transparent: true }), 0, 4.75, -30.37); sh.scale.setScalar(.85);
-    }
-    const br = new THREE.LatheGeometry([[0, 0], [.26, 0], [.34, .28], [.34, .55], [.26, .82], [0, .82]].map(a => new THREE.Vector2(...a)), 18), bm = woodMat(2, 1); [[-1.2, -8.8], [-1.25, -7.9], [4.5, -17], [5.2, -17.5], [-4.6, -19]].forEach(([x, z]) => add(br, bm, x, 0, z)); [[1.1, -9.6, .8], [1.2, -10.5, .6], [-5.4, -19.4, .9]].forEach(([x, z, s]) => add(new THREE.BoxGeometry(s, s, s), dark, x, s / 2, z, x));
-    this.ship = shipCard(f.art + '-ship', 34); this.ship.position.set(pir ? -30 : 30, -1.3, -34); this.ship.rotation.y = pir ? .72 : -.72; g.add(this.ship);
-    this.#sign(f, pir, add, dark); this.pos = new THREE.Vector3();
-    this.kd = (e) => { if (!e.metaKey && !e.ctrlKey) this.keys.add(e.code); }; this.ku = (e) => this.keys.delete(e.code); addEventListener('keydown', this.kd); addEventListener('keyup', this.ku);
-    let last = null; const el = renderer.domElement; this.pd = (e) => { last = [e.clientX, e.clientY]; }; this.pm = (e) => { if (!last || renderer.xr.isPresenting) return; this.yaw = (this.yaw || 0) + (e.clientX - last[0]) * .004; this.pitch = THREE.MathUtils.clamp((this.pitch || 0) + (e.clientY - last[1]) * .003, -1, 1); last = [e.clientX, e.clientY]; camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ'); }; this.pu = () => { last = null; }; el.addEventListener('pointerdown', this.pd); addEventListener('pointermove', this.pm); addEventListener('pointerup', this.pu);
+    const id = this.id = factions.current, f = FACTIONS[id], pir = id === 'pirates'; Object.assign(this, { renderer, pointers, rig, camera, onLeave }); this.t = 0; this.keys = new Set(); const g = this.group = new THREE.Group(); this.own = new THREE.Group(); g.add(this.own, island.group);
+    this.skyMap = bakeSky(renderer, 2); this.own.add(makeSky(this.skyMap), makeOcean(this.skyMap, SEA, 2), new THREE.HemisphereLight('#c3cffb', '#7d7060', 2.1));
+    const moon = this.moon = new THREE.DirectionalLight('#f1ecff', 2.2); moon.position.set(-72, 99, -88); moon.target.position.set(0, 0, 20); moon.castShadow = true; moon.shadow.mapSize.set(4096, 4096); Object.assign(moon.shadow.camera, { left: -105, right: 105, top: 105, bottom: -105, near: 10, far: 330 }); moon.shadow.normalBias = .25; this.own.add(moon, moon.target);
+    renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; // the scenery never moves, so its shadows are drawn once
+    this.ship = shipCard(f.art + '-ship', 34); this.ship.position.set(-74, SEA - .2, 128); this.ship.rotation.y = 2.6; this.own.add(this.ship);
+    for (const a of folk) g.add(a.root);
+    this.look = loadLook(); this.me = new Avatar(this.look, { ground, sheet: 512 }); this.double = new Avatar(this.look, { ground, sheet: 1024 }); g.add(this.me.root, this.double.root); this.double.place(-1.75, 0, -3.5, PI - .5);
+    this.pos = new THREE.Vector3(0, 0, 0); this.vy = 0; this.air = false; this.running = false; this.lift = 0; this.yaw = 0; this.pitch = -.12; this.btn = {};
+    this.targets = []; this.#sign(f, pir); this.#wardrobe();
+    this.kd = (e) => { if (e.metaKey || e.ctrlKey) return; if (e.code === 'Space') e.preventDefault(); if (!e.repeat) { if (e.code === 'KeyE') this.#draw(); if (e.code === 'KeyF') this.#cut(); } this.keys.add(e.code); }; this.ku = (e) => this.keys.delete(e.code); this.blur = () => this.keys.clear(); addEventListener('keydown', this.kd); addEventListener('keyup', this.ku); addEventListener('blur', this.blur);
+    let last = null; const el = renderer.domElement; this.pd = (e) => { last = [e.clientX, e.clientY]; }; this.pm = (e) => { if (!last || renderer.xr.isPresenting) return; this.yaw += (e.clientX - last[0]) * -.005; this.pitch = clamp(this.pitch - (e.clientY - last[1]) * .004, -1.1, .5); last = [e.clientX, e.clientY]; }; this.pu = () => { last = null; }; el.addEventListener('pointerdown', this.pd); addEventListener('pointermove', this.pm); addEventListener('pointerup', this.pu);
   }
+  #board(x, z, ry, w, h, cy) { const b = new THREE.Group(), dark = woodMat(.2, 1, '#9a7460'), add = (geo, m, a, c, d) => { const o = new THREE.Mesh(geo, m); o.position.set(a, c, d); b.add(o); return o; }; b.position.set(x, 0, z); b.rotation.y = ry; this.own.add(b); for (const s of [-1, 1]) add(new THREE.BoxGeometry(.08, cy + h / 2 + .1, .08), dark, s * (w / 2 - .05), (cy + h / 2 + .1) / 2, -.05); add(new THREE.BoxGeometry(w + .08, h + .08, .06), dark, 0, cy, 0); return add; }
+  #canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return [c.getContext('2d'), t]; }
+  #hit(add, w, h, x, y) { return add(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), x, y, .05); }
   // notice board: shows the saved faction and offers a (two-step) change
-  #sign(f, pir, add, dark) {
-    const b = new THREE.Group(); b.position.set(1.25, 0, -2.3); b.rotation.y = -.5; this.group.add(b); for (const x of [-.55, .55]) add(new THREE.BoxGeometry(.08, 1.9, .08), dark, x, .95, -.05, 0, b); add(new THREE.BoxGeometry(1.24, .92, .06), dark, 0, 1.42, 0, 0, b);
-    const c = document.createElement('canvas'); c.width = 1024; c.height = 720; const g = c.getContext('2d'), t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; let hov = false, armed = 0;
+  #sign(f, pir) {
+    const add = this.#board(1.75, -2.5, -.6, 1.16, .84, 1.42), [g, t] = this.#canvas(1024, 720); let hov = false, armed = 0;
     const draw = () => {
-      g.fillStyle = '#efdfbd'; g.fillRect(0, 0, 1024, 720); g.strokeStyle = pir ? '#8e1428' : '#173f8c'; g.lineWidth = 16; g.strokeRect(22, 22, 980, 676); g.textAlign = 'center'; g.fillStyle = '#4a3323'; g.font = '700 50px "Barlow Semi Condensed"'; g.fillText('Your faction', 512, 112); g.fillStyle = pir ? '#8e1428' : '#173f8c'; g.font = '170px "Germania One"'; g.fillText(f.title, 512, 262);
-      g.fillStyle = '#4a3323'; g.font = '600 42px "Barlow Semi Condensed"'; g.fillText(this.renderer.xr.isPresenting ? 'Left stick to walk, right stick to turn' : 'WASD to walk, drag to look around', 512, 350); g.fillText('Your choice is saved for next time', 512, 404);
+      g.fillStyle = '#efdfbd'; g.fillRect(0, 0, 1024, 720); g.strokeStyle = pir ? '#8e1428' : '#173f8c'; g.lineWidth = 16; g.strokeRect(22, 22, 980, 676); g.textAlign = 'center'; g.fillStyle = '#4a3323'; g.font = '700 50px "Barlow Semi Condensed"'; g.fillText('Your faction', 512, 100); g.fillStyle = pir ? '#8e1428' : '#173f8c'; g.font = '150px "Germania One"'; g.fillText(f.title, 512, 232);
+      g.fillStyle = '#4a3323'; g.font = '600 40px "Barlow Semi Condensed"'; (this.renderer.xr.isPresenting ? ['Left stick: walk (press it to run)   Right stick: turn', 'A: jump     Right grip: draw or sheathe your sword'] : ['WASD: walk     Shift: run     Space: jump', 'E: sword     F: attack     Drag: look around']).forEach((s, i) => g.fillText(s, 512, 330 + i * 56));
       g.fillStyle = armed ? '#b3261e' : hov ? '#6d4a30' : '#4a3323'; g.beginPath(); g.roundRect(152, 470, 720, 160, 22); g.fill(); g.fillStyle = '#fff6e0'; g.font = '700 62px "Barlow Semi Condensed"'; g.fillText(armed ? 'Select again to confirm' : 'Change faction', 512, 572); t.needsUpdate = true;
-    }; draw(); this.redraw = draw;
-    const face = add(new THREE.PlaneGeometry(1.16, .816), new THREE.MeshBasicMaterial({ map: t }), 0, 1.42, .035, 0, b); void face;
-    const hit = add(new THREE.PlaneGeometry(.88, .25), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }), 0, 1.42 + .408 - 550 / 720 * .816, .05, 0, b);
-    this.targets = [{ mesh: hit, onHover: (on) => { hov = on; if (!on) armed = 0; draw(); }, onClick: () => { if (!armed) { armed = 1; draw(); return; } this.pointers.enabled = false; this.onLeave(); } }];
+    }; draw(); this.redraw = draw; add(new THREE.PlaneGeometry(1.16, .816), new THREE.MeshBasicMaterial({ map: t }), 0, 1.42, .035);
+    this.targets.push({ mesh: this.#hit(add, .88, .25, 0, 1.42 + .408 - 550 / 720 * .816), onHover: (on) => { hov = on; if (!on) armed = 0; draw(); }, onClick: () => { if (!armed) { armed = 1; draw(); return; } this.pointers.enabled = false; this.onLeave(); } });
   }
-  start() { this.pointers.setTargets(this.targets); this.pointers.enabled = true; this.redraw(); }
+  // wardrobe board: every change shows on the double beside it at once, and on your own body a moment later
+  #wardrobe() {
+    const rows = [['Character', null], ['Build', 'body'], ['Hair', 'hair'], ['Hair colour', 'hairColor'], ['Face', 'face'], ['Eyes', 'eyes'], ['Skin', 'skin'], ['Outfit', 'outfit'], ['Clothes colour', 'colors'], ['Accessory', 'extra']], W = 1.3, H = 1.5, cy = 1.3, PX = 1040, PY = 1200, top = 150, rh = 102, add = this.#board(-3.05, -2.25, .72, W, H, cy), [g, t] = this.#canvas(PX, PY); let hov = -1; this.preset = PRESETS.findIndex(p => Object.keys(OPTIONS).every(k => p[k] === this.look[k]));
+    const draw = () => {
+      g.fillStyle = '#efdfbd'; g.fillRect(0, 0, PX, PY); g.strokeStyle = '#4a3323'; g.lineWidth = 14; g.strokeRect(20, 20, PX - 40, PY - 40); g.textAlign = 'center'; g.fillStyle = '#4a3323'; g.font = '96px "Germania One"'; g.fillText('Wardrobe', PX / 2, 122);
+      rows.forEach(([name, k], r) => { const y = top + r * rh, v = k ? OPTIONS[k][this.look[k]] : this.preset < 0 ? 'Your own mix' : PRESETS[this.preset].name; g.fillStyle = r % 2 ? '#e4d0a6' : '#ead9b3'; g.fillRect(44, y + 4, PX - 88, rh - 8); g.textAlign = 'left'; g.fillStyle = '#6d4a30'; g.font = '700 40px "Barlow Semi Condensed"'; g.fillText(name, 68, y + 64);
+        for (const s of [0, 1]) { const x = s ? 906 : 370; g.fillStyle = hov === r * 2 + s ? '#b3561e' : '#4a3323'; g.beginPath(); g.roundRect(x, y + 10, 82, rh - 20, 16); g.fill(); g.fillStyle = '#fff6e0'; g.beginPath(); const c = x + 41, d = s ? 1 : -1; g.moveTo(c - d * 13, y + 28); g.lineTo(c + d * 19, y + rh / 2); g.lineTo(c - d * 13, y + rh - 28); g.fill(); }
+        g.textAlign = 'center'; const sw = Array.isArray(v) ? v : typeof v === 'string' && v[0] === '#' ? [v] : null; if (sw) sw.forEach((c, i) => { const w = sw.length > 1 ? 72 : 240; g.fillStyle = c; g.strokeStyle = '#4a3323'; g.lineWidth = 4; g.beginPath(); g.roundRect(679 - w * sw.length / 2 + i * w + 3, y + 22, w - 6, rh - 44, 10); g.fill(); g.stroke(); }); else { g.fillStyle = '#2d1d14'; g.font = '700 46px "Barlow Semi Condensed"'; g.fillText(v, 679, y + 66); } }); t.needsUpdate = true;
+    }; draw(); add(new THREE.PlaneGeometry(W, H), new THREE.MeshBasicMaterial({ map: t }), 0, cy, .035);
+    rows.forEach(([, k], r) => { for (const s of [0, 1]) this.targets.push({ row: k || 'preset', dir: s ? 1 : -1, mesh: this.#hit(add, .13, .115, ((s ? 947 : 411) / PX - .5) * W, cy + H / 2 - (top + (r + .5) * rh) / PY * H), onHover: (on) => { if (on) hov = r * 2 + s; else if (hov === r * 2 + s) hov = -1; draw(); }, onClick: () => { const d = s ? 1 : -1; if (k) { const n = OPTIONS[k].length; this.look = { ...this.look, [k]: (this.look[k] + d + n) % n }; this.preset = PRESETS.findIndex(p => Object.keys(OPTIONS).every(q => p[q] === this.look[q])); } else { this.preset = this.preset < 0 ? (d > 0 ? 0 : PRESETS.length - 1) : (this.preset + d + PRESETS.length) % PRESETS.length; this.look = cleanLook(PRESETS[this.preset]); } saveLook(this.look); this.double.setLook(this.look); this.dress = .5; draw(); } }); });
+  }
+  start() { this.pointers.setTargets(this.targets); this.pointers.enabled = true; this.redraw(); music.play(); }
+  /** Standing players get a body of their own size. Seated players are raised to standing height instead. */
+  setEyeHeight(y) { const seated = y < 1.3; this.me.scale = seated ? 1 : clamp(y / EYE, .84, 1.28); this.lift = seated ? EYE - y : 0; this.pos.set(0, 0, 0); this.vy = 0; this.air = false; this.me.air = false; this.seen = null; this.pointers.xr.forEach(p => { p.grip.scale.setScalar(1); }); }
+  #draw() { const s = this.me.sword; s.visible = !s.visible; this.me.swing = null; sfx.swing(.7); }
+  #cut() { if (this.renderer.xr.isPresenting) return; if (!this.me.sword.visible) this.#draw(); if (this.me.attack()) setTimeout(() => sfx.swing(), 150); }
   update(dt) {
-    this.t += dt; const t = this.t; this.ship.rotation.z = Math.sin(t * .6) * .02; this.ship.position.y = -1.3 + Math.sin(t * .8) * .15;
-    for (const m of this.cloth) { const p = m.geometry.attributes.position, b = m.userData.base; for (let i = 0; i < p.count; i++) { const k = (m.userData.h - b[i * 3 + 1]) / (2 * m.userData.h); p.setZ(i, Math.sin(t * 2.2 + b[i * 3] * 2 + k * 4 + m.position.x) * .14 * k); } p.needsUpdate = true; m.geometry.computeVertexNormals(); }
-    // movement
-    let x = 0, y = 0, turn = 0; const xr = this.renderer.xr.isPresenting;
-    if (xr) for (const s of this.renderer.xr.getSession()?.inputSources || []) { const a = s.gamepad?.axes; if (!a || a.length < 4) continue; if (s.handedness === 'left') { x = a[2]; y = a[3]; } else if (s.handedness === 'right') turn = a[2]; }
-    else { const k = (...c) => c.some(q => this.keys.has(q)) ? 1 : 0; x = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'); y = k('KeyS', 'ArrowDown') - k('KeyW', 'ArrowUp'); }
-    if (Math.abs(turn) < .4) this.turned = false; else if (!this.turned) { this.turned = true; const h = this.camera.getWorldPosition(new THREE.Vector3()), a = -Math.sign(turn) * Math.PI / 6; this.rig.position.sub(h).applyAxisAngle(THREE.Object3D.DEFAULT_UP, a).add(h); this.rig.rotation.y += a; }
-    if (Math.hypot(x, y) > .15) {
-      const d = this.camera.getWorldDirection(new THREE.Vector3()); d.y = 0; d.normalize(); const r = new THREE.Vector3(-d.z, 0, d.x), mv = r.multiplyScalar(x).addScaledVector(d, -y).multiplyScalar(2.6 * dt), h = this.camera.getWorldPosition(this.pos);
-      const ok = (a, b) => (Math.abs(a) < 1.55 && b < 2.7 && b > -13) || Math.hypot(a, b + 27) < 15.2 && b > (this.id === 'pirates' ? -29.8 : -29.5) && !(this.id === 'pirates' && Math.abs(Math.abs(a) - 7) < 3 && Math.abs(b + 25) < 2.9);
-      if (ok(h.x + mv.x, h.z + mv.z)) this.rig.position.add(mv); else if (ok(h.x + mv.x, h.z)) this.rig.position.x += mv.x; else if (ok(h.x, h.z + mv.z)) this.rig.position.z += mv.z;
+    this.t += dt; island.update(dt, this.t); this.ship.rotation.z = sin(this.t * .6) * .02; this.ship.position.y = SEA - .2 + sin(this.t * .8) * .15; const xr = this.renderer.xr.isPresenting, me = this.me; if (!dt) return;
+    if (xr !== this.wasXR) { this.wasXR = xr; me.local = xr; me.b.head.scale.setScalar(xr ? .0001 : 1.1); this.pointers.xr.forEach(p => { p.model.visible = !xr; }); if (!xr) { this.lift = 0; me.scale = 1; } this.seen = null; }
+    if (this.dress > 0 && (this.dress -= dt) <= 0) { me.setLook(this.look); }
+    // sticks, buttons, keys
+    let x = 0, y = 0, turn = 0, jump = false; const press = (k, on) => { const was = this.btn[k]; this.btn[k] = on; return on && !was; }, hands = {};
+    if (xr) for (const s of this.renderer.xr.getSession()?.inputSources || []) { const p = s.gamepad, a = p?.axes; if (!a || a.length < 4) continue; const b = (i) => p.buttons[i]?.pressed || false; hands[s.handedness] = { grip: p.buttons[1]?.value || 0, trig: p.buttons[0]?.value || 0 }; if (s.handedness === 'left') { x = a[2]; y = a[3]; if (press('run', b(3))) this.running = !this.running; } else if (s.handedness === 'right') { turn = a[2]; jump = press('jump', b(4)); if (press('sword', b(1))) this.#draw(); } }
+    else { const k = (...c) => c.some(q => this.keys.has(q)) ? 1 : 0; x = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'); y = k('KeyS', 'ArrowDown') - k('KeyW', 'ArrowUp'); jump = press('jump', !!k('Space')); this.running = !!k('ShiftLeft', 'ShiftRight'); }
+    const rig = this.rig, cam = this.camera, head = new THREE.Vector3(), look = new THREE.Vector3(), q = new THREE.Quaternion();
+    if (xr) { if (abs(turn) < .4) this.turned = false; else if (!this.turned) { this.turned = true; cam.getWorldPosition(head); const a = -Math.sign(turn) * PI / 6; rig.position.sub(head).applyAxisAngle(UP, a).add(head); rig.rotation.y += a; } rig.updateMatrixWorld(true); }
+    const neck = () => { cam.getWorldPosition(head); cam.getWorldQuaternion(q); return look.set(0, 0, .085 * me.scale).applyQuaternion(q).add(head); };
+    if (xr) { neck(); if (this.seen) { this.pos.x = look.x; this.pos.z = look.z; } else { this.pos.set(look.x, ground(look.x, look.z, rig.position.y), look.z); me.place(this.pos.x, this.pos.y, this.pos.z, new THREE.Euler().setFromQuaternion(q, 'YXZ').y); this.seen = true; } }
+    // walking on the island: slopes, steps, walls and the water's edge
+    const from = this.pos.clone(), n = hypot(x, y); if (n < .15) { x = y = 0; if (xr) this.running = false; } else { const sp = (this.running ? 5.2 : 2.3) * min(1, n) * dt / n, a = xr ? new THREE.Euler().setFromQuaternion(q, 'YXZ').y : this.yaw; this.pos.x += (x * cos(a) + y * sin(a)) * sp; this.pos.z += (-x * sin(a) + y * cos(a)) * sp; }
+    collide(this.pos); const ok = (a, b) => canStand(a, b, this.pos.y); if (!ok(this.pos.x, this.pos.z)) { if (ok(this.pos.x, from.z)) this.pos.z = from.z; else if (ok(from.x, this.pos.z)) this.pos.x = from.x; else { this.pos.x = from.x; this.pos.z = from.z; } }
+    const gy = ground(this.pos.x, this.pos.z, this.pos.y); if (jump && !this.air) { this.vy = 4.7; this.air = true; me.jump(); sfx.jump(); } if (!this.air && this.pos.y - gy > .55) { this.air = true; this.vy = 0; me.jump(); }
+    if (this.air) { this.vy -= 11.5 * dt; this.pos.y += this.vy * dt; if (this.pos.y <= gy && this.vy <= 0) { this.pos.y = gy; this.air = false; me.land(-this.vy); sfx.land(); this.vy = 0; } } else this.pos.y += (gy - this.pos.y) * (1 - Math.exp(-18 * dt));
+    // body
+    const old = me.phase; me.pos.copy(this.pos); let tr = null;
+    if (xr) {
+      rig.position.x += this.pos.x - look.x; rig.position.z += this.pos.z - look.z; rig.position.y = this.pos.y + this.lift; rig.updateMatrixWorld(true); neck(); const hy = new THREE.Euler().setFromQuaternion(q, 'YXZ').y, off = wrap(hy - me.yaw); if (abs(off) > .45 || me.speed > .3) me.yaw += off * (1 - Math.exp(-7 * dt));
+      tr = { head: { p: head, q }, hands: {} }; for (const p of this.pointers.xr) { const hd = p.source?.handedness, h = hands[hd]; if (!h || !p.grip.visible) continue; const R = hd === 'right', held = R && me.sword.visible; tr.hands[R ? 'R' : 'L'] = { p: p.grip.getWorldPosition(new THREE.Vector3()), q: p.grip.getWorldQuaternion(new THREE.Quaternion()), curl: held ? 1 : .2 + .75 * max(h.grip, h.trig * .6), point: !held && h.grip > .5 && h.trig < .3 }; }
+    } else {
+      if (n > .15) { const a = this.yaw + Math.atan2(-x, -y); me.yaw += wrap(a - me.yaw) * (1 - Math.exp(-11 * dt)); } else if (me.swing) me.yaw += wrap(this.yaw - me.yaw) * (1 - Math.exp(-11 * dt));
+      rig.position.copy(this.pos); let d = 3.5; const v = new THREE.Vector3(sin(this.yaw) * cos(this.pitch), -sin(this.pitch), cos(this.yaw) * cos(this.pitch)), eye = new THREE.Vector3(); for (let i = 1; i <= 8; i++) { eye.copy(this.pos).addScaledVector(v, i / 8 * 3.5); eye.y += 1.2; const c = collide(eye.clone(), .15); if (eye.y + .2 < ground(eye.x, eye.z, eye.y) || hypot(c.x - eye.x, c.z - eye.z) > .02) { d = max(.9, (i - 1) / 8 * 3.5); break; } } this.dist = min(d, (this.dist ?? d) + dt * 4); cam.position.set(0, 1.62, 0).addScaledVector(v, this.dist); cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    }
+    me.update(dt, tr); if (!this.air && me.speed > .4 && floor2(old) !== floor2(me.phase)) sfx.step(me.run > .5); if (xr && me.sword.visible && me.trail.speed > 5.5 && !(this.whoosh > this.t)) { this.whoosh = this.t + .32; sfx.swing(min(1.3, me.trail.speed / 9)); }
+    this.#mirror(dt, tr); this.#folk(dt);
+  }
+  // the double copies you like a mirror while you stand in front of the wardrobe
+  #mirror(dt, tr) {
+    const d = this.double, me = this.me; d.root.visible = hypot(this.pos.x, this.pos.z) < 30; if (!d.root.visible) return; d.sword.visible = me.sword.visible; d.scale = me.scale; let m = null;
+    if (tr && hypot(this.pos.x, this.pos.z) < 7) { const a = -me.yaw, b = d.yaw, pq = new THREE.Quaternion(), flip = ({ p, q, ...o }) => { const v = p.clone().sub(me.pos).applyAxisAngle(UP, a); v.x *= -1; const k = pq.setFromAxisAngle(UP, a).clone().multiply(q); k.y *= -1; k.z *= -1; return { ...o, p: v.applyAxisAngle(UP, b).add(d.pos), q: pq.setFromAxisAngle(UP, b).clone().multiply(k) }; }; m = { head: flip(tr.head), hands: {} }; if (tr.hands.L) m.hands.R = flip(tr.hands.L); if (tr.hands.R) m.hands.L = flip(tr.hands.R); d.sword.visible = false; } d.update(dt, m);
+  }
+  #folk(dt) {
+    for (const a of folk) {
+      const dx = this.pos.x - a.pos.x, dz = this.pos.z - a.pos.z, d = hypot(dx, dz); a.root.visible = d < 70; a.trail.mesh.visible &&= a.root.visible; if (!a.root.visible) continue; a.model.setDetail(d < 16); a.tag.visible = d < 28; if (a.tag.ring) a.tag.ring.scale.setScalar(1 + sin(this.t * 2.4) * .04);
+      a.due = (a.due || 0) + dt; if (d > 25 && a.due < .055) continue; const s = min(.1, a.due); a.due = 0; const see = d < 7 ? clamp(wrap(Math.atan2(-dx, -dz) - a.yaw), -1.1, 1.1) : 0; a.lookYaw = (a.lookYaw || 0) + (see - (a.lookYaw || 0)) * (1 - Math.exp(-5 * s));
+      if (a.kind === 'bandit') { if (a.wait > 0) a.wait -= s; else { a.goal ||= [ARENA.x + (Math.random() - .5) * 24, ARENA.z + (Math.random() - .5) * 24]; const gx = a.goal[0] - a.pos.x, gz = a.goal[1] - a.pos.z, l = hypot(gx, gz); if (l < .5) { a.goal = null; a.wait = 2 + Math.random() * 5; if (Math.random() < .6) a.attack(); } else { a.yaw += wrap(Math.atan2(-gx, -gz) - a.yaw) * (1 - Math.exp(-4 * s)); a.pos.x -= sin(a.yaw) * 1.3 * s; a.pos.z -= cos(a.yaw) * 1.3 * s; collide(a.pos); a.pos.y = ground(a.pos.x, a.pos.z, a.pos.y); } } }
+      a.update(s);
     }
   }
-  dispose() { removeEventListener('keydown', this.kd); removeEventListener('keyup', this.ku); this.renderer.domElement.removeEventListener('pointerdown', this.pd); removeEventListener('pointermove', this.pm); removeEventListener('pointerup', this.pu); this.pointers.setTargets([]); this.group.traverse(o => { o.geometry?.dispose(); o.material?.dispose?.(); }); this.skyMap.renderTarget?.dispose(); this.skyMap.dispose(); }
+  dispose() {
+    music.stop(); removeEventListener('keydown', this.kd); removeEventListener('keyup', this.ku); removeEventListener('blur', this.blur); this.renderer.domElement.removeEventListener('pointerdown', this.pd); removeEventListener('pointermove', this.pm); removeEventListener('pointerup', this.pu); this.pointers.setTargets([]); this.pointers.xr.forEach(p => { p.model.visible = true; });
+    this.group.remove(island.group); for (const a of folk) { a.root.removeFromParent(); a.trail.mesh.removeFromParent(); } this.me.dispose(); this.double.dispose(); this.renderer.shadowMap.enabled = false; this.moon.shadow.map?.dispose(); this.own.traverse(o => { o.geometry?.dispose(); const m = o.material; if (m?.map?.isCanvasTexture) m.map.dispose(); m?.dispose?.(); }); this.skyMap.renderTarget?.dispose(); this.skyMap.dispose();
+  }
 }
+const floor2 = (p) => Math.floor(p * 2);
