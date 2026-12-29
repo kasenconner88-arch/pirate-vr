@@ -77,7 +77,7 @@ export const sfx = {
 export const ambience = {
   async start(scene) {
     this.scene = scene; this.wait = { wave: 1, leaves: 5, night: 9, gull: 6 }; this.tick = 0; if (!ac || this.bus || this.loading) return; this.loading = true;
-    try { this.buf ||= await load('ambience'); } catch (e) { console.warn('Ambience could not be loaded', e); return; } finally { this.loading = false; } if (!this.scene || this.bus) return;
+    try { this.buf ||= await load('ambience'); } catch (e) { this.scene = null; console.warn('Ambience could not be loaded', e); return; } finally { this.loading = false; } if (!this.scene || this.bus) return;
     this.bus = ac.createGain(); this.bus.gain.value = 0; this.wall = ac.createBiquadFilter(); this.wall.type = 'lowpass'; this.wall.frequency.value = 18000; this.bus.connect(this.wall).connect(out); this.L = {}; hum.gain.cancelScheduledValues(ac.currentTime); hum.disconnect();
     for (const [k, [p, len]] of Object.entries(LOOPS)) { const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = this.buf; s.loop = true; s.loopStart = p; s.loopEnd = p + len; g.gain.value = 0; s.connect(g); const n = k === 'sea' ? pan({ x: 0, y: 0, z: 50 }, 'equalpower', 7, 1.25) : null; (n ? g.connect(n) : g).connect(this.bus); s.start(0, p + Math.random() * len); this.L[k] = { s, g, n }; }
   },
