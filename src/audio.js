@@ -1,9 +1,11 @@
 // Sound effects are synthesised; the island music is a recording (made by tools/music.py).
-let ac, out, noiseBuf;
+let ac, out, band, noiseBuf; const level = { music: .38, sounds: .75 };
+/** 0 to 1 each, from the settings page. */
+export function setVolume(music, sounds) { level.music = music; level.sounds = sounds; if (ac) { band.gain.setTargetAtTime(music, ac.currentTime, .05); out.gain.setTargetAtTime(sounds, ac.currentTime, .05); } }
 export function unlock() {
   if (!ac) {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); const comp = ac.createDynamicsCompressor(); out = ac.createGain(); out.gain.value = .75; out.connect(comp).connect(ac.destination);
+    ac = new AC(); const comp = ac.createDynamicsCompressor(); out = ac.createGain(); out.gain.value = .75; out.connect(comp).connect(ac.destination); band = ac.createGain(); band.gain.value = level.music; band.connect(comp); out.gain.value = level.sounds;
     noiseBuf = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     ocean();
   }
@@ -38,6 +40,11 @@ export const sfx = {
   },
   swing(k = 1) { if (!ready()) return; noise(ac.currentTime, .03, .16 * k, .16, 'bandpass', 900, 3200, 1.2); },
   hit() { if (!ready()) return; const t = ac.currentTime; noise(t, .002, .34, .09, 'highpass', 3200, 1500); tone('triangle', 210, 70, t, .003, .4, .12); [1870, 2790].forEach(h => tone('sine', h, h * .99, t, .002, .05, .3)); },
+  punch() { if (!ready()) return; const t = ac.currentTime; tone('sine', 170, 55, t, .003, .55, .12); noise(t, .002, .3, .06, 'lowpass', 2600, 500); },
+  cast(shape, fire) { if (!ready()) return; const t = ac.currentTime; noise(t, .04, .3, shape === 'slam' ? .7 : .35, 'bandpass', fire ? 500 : 900, fire ? 2600 : 3800, .7); if (shape === 'slam') tone('sine', 120, 32, t + .15, .004, .8, .5); if (fire) noise(t, .08, .2, .6, 'lowpass', 1600, 200); else tone('triangle', 330, 660, t, .01, .14, .2); },
+  no() { if (!ready()) return; tone('triangle', 180, 130, ac.currentTime, .004, .16, .12); },
+  coin() { if (!ready()) return; const t = ac.currentTime; [1318, 1976].forEach((h, i) => tone('triangle', h, h, t + i * .07, .003, .13, .2)); },
+  level() { if (!ready()) return; const t = ac.currentTime; [523.3, 659.3, 784, 1046.5].forEach((h, i) => tone('triangle', h, h, t + i * .09, .006, .22, .5)); },
   hurt() { if (!ready()) return; const t = ac.currentTime; tone('sine', 150, 48, t, .003, .6, .2); noise(t, .003, .3, .13, 'lowpass', 1500, 260); },
   defeat() { if (!ready()) return; const t = ac.currentTime; this.hit(); tone('sine', 110, 42, t + .3, .004, .5, .22); noise(t + .3, .004, .22, .2, 'lowpass', 900, 160); [523.3, 659.3, 784].forEach((h, i) => tone('triangle', h, h, t + .42 + i * .07, .005, .1, .3)); },
   step(run) { if (!ready()) return; noise(ac.currentTime, .004, run ? .075 : .045, .07, 'lowpass', 900, 240); },
@@ -51,7 +58,7 @@ export const music = {
   async play() {
     playing = true; if (!ac || node) return;
     try { song ||= fetch(new URL('../assets/rookie-island.mp3', import.meta.url)).then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }).then(b => ac.decodeAudioData(b)); const buf = await song; if (!playing || node) return;
-      const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; s.loop = true; s.loopStart = PAD; s.loopEnd = PAD + LOOP; g.gain.setValueAtTime(.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(.5, ac.currentTime + 3); s.connect(g).connect(out); s.start(0, PAD); node = { s, g };
+      const s = ac.createBufferSource(), g = ac.createGain(); s.buffer = buf; s.loop = true; s.loopStart = PAD; s.loopEnd = PAD + LOOP; g.gain.setValueAtTime(.0001, ac.currentTime); g.gain.exponentialRampToValueAtTime(1, ac.currentTime + 3); s.connect(g).connect(band); s.start(0, PAD); node = { s, g };
     } catch (e) { song = null; console.warn('Music could not be loaded', e); }
   },
   stop() { playing = false; if (!node) return; const { s, g } = node; node = null; g.gain.cancelScheduledValues(ac.currentTime); g.gain.setTargetAtTime(0, ac.currentTime, .4); s.stop(ac.currentTime + 2); },

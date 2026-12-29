@@ -264,10 +264,11 @@ export function buildCharacter(look, sheet = 512) {
 }
 
 /** A cutlass held along the hand's -Z, the way a real handle sits in a fist. */
-export function buildSword() {
-  const g = new THREE.Group(), toon = (c, o = {}) => new THREE.MeshToonMaterial({ color: c, gradientMap: ramp, ...o }), add = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
+export const toon = (c, o = {}) => new THREE.MeshToonMaterial({ color: c, gradientMap: ramp, ...o });
+export function buildSword({ blade: steel = '#e8f2ff', guard = '#e6b04a', grip: wrap = '#5a3222', shine = '#33465c' } = {}) {
+  const g = new THREE.Group(), add = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); g.add(o); return o; };
   const p = [], ix = [], n = 18, L = .74; for (let i = 0; i <= n; i++) { const t = i / n, z = -.075 - L * t, y = .085 * t * t, w = .02 * (1 + .35 * sin(t * PI)) * (t > .86 ? 1 - ((t - .86) / .14) ** 1.5 * .97 : 1), k = .0036 * (1 - t * .5); p.push(k, y + w * .35, z, 0, y + w, z, -k, y + w * .35, z, 0, y - w, z); } for (let i = 0; i < n; i++) for (let j = 0; j < 4; j++) { const a = i * 4 + j, b = i * 4 + (j + 1) % 4; ix.push(a, a + 4, b, b, a + 4, b + 4); }
-  const blade = new THREE.BufferGeometry(); blade.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); blade.setIndex(ix); const flat = blade.toNonIndexed(); flat.computeVertexNormals(); blade.dispose(); add(flat, toon('#e8f2ff', { side: THREE.DoubleSide, emissive: '#33465c' }));
-  const gold = toon('#e6b04a'), grip = toon('#5a3222'); add(new THREE.CylinderGeometry(.0125, .0145, .125, 12).rotateX(PI / 2), grip); for (let i = 0; i < 5; i++) add(new THREE.TorusGeometry(.0138, .0022, 6, 14), gold, 0, 0, -.045 + i * .022); add(new THREE.SphereGeometry(.019, 14, 10), gold, 0, 0, .072); add(new THREE.CylinderGeometry(.036, .03, .012, 20).rotateX(PI / 2).scale(.62, 1.35, 1), gold, 0, 0, -.07);
+  const blade = new THREE.BufferGeometry(); blade.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); blade.setIndex(ix); const flat = blade.toNonIndexed(); flat.computeVertexNormals(); blade.dispose(); add(flat, toon(steel, { side: THREE.DoubleSide, emissive: shine }));
+  const gold = toon(guard), grip = toon(wrap); add(new THREE.CylinderGeometry(.0125, .0145, .125, 12).rotateX(PI / 2), grip); for (let i = 0; i < 5; i++) add(new THREE.TorusGeometry(.0138, .0022, 6, 14), gold, 0, 0, -.045 + i * .022); add(new THREE.SphereGeometry(.019, 14, 10), gold, 0, 0, .072); add(new THREE.CylinderGeometry(.036, .03, .012, 20).rotateX(PI / 2).scale(.62, 1.35, 1), gold, 0, 0, -.07);
   add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, -.04, -.07], [0, -.062, -.03], [0, -.056, .03], [0, -.02, .072]].map(a => new THREE.Vector3(...a))), 14, .005, 8), gold); g.tip = new THREE.Vector3(0, .085, -.075 - L); g.base = new THREE.Vector3(0, .02, -.2); return g;
 }

@@ -9,13 +9,20 @@ const HIP = .905, ANKLE = .09, UP = V(0, 1, 0), t0 = V(), t1 = V(), t2 = V(), t3
 const SWINGS = [ // right arm for each cut: [upper x, upper z, elbow, wrist, chest twist] at wind-up, contact and follow-through
   [[2.5, .55, 1.3, .5, -.55], [1.25, .1, .2, 0, .25], [.35, -.65, .45, -.4, .7]], [[1.2, -.95, 1.2, 0, .75], [1.45, .2, .15, 0, 0], [1.1, 1.0, .5, 0, -.7]], [[.2, .5, .7, -.3, -.4], [1.4, .1, .15, 0, .1], [2.6, -.2, .5, .6, .35]],
 ];
+const PUNCH = [[-.55, .35, 2.05, 0, -.45], [1.5, .02, .08, 0, .5], [1.1, .15, .7, 0, .2]];
+const free = (o) => o.traverse(m => { m.geometry?.type !== undefined && !m.isSprite && m.geometry.dispose(); m.material?.dispose(); });
 let blob;
 export class Avatar {
   constructor(look, { ground = () => 0, sheet = 512, local = false } = {}) {
     this.ground = ground; this.root = new THREE.Group(); this.root.rotation.order = 'YXZ'; this.downed = false; this.fall = 0; this.flinch = 0; this.pos = V(); this.yaw = 0; this.scale = 1; this.phase = Math.random(); this.speed = 0; this.vel = V(); this.last = null; this.t = Math.random() * 9; this.dip = 0; this.dipV = 0; this.airK = 0; this.air = false; this.swing = null; this.combo = 0; this.stance = null; this.local = local; this.sheet = sheet; this.run = 0;
-    this.feet = [1, -1].map((s, i) => ({ s, i, n: s > 0 ? 'R' : 'L', p: V(), from: V(), yaw: 0, fromYaw: 0, down: true, k: 1, lift: 0, pitch: 0 })); this.hair = { x: 0, z: 0, vx: 0, vz: 0 }; this.curl = { R: .25, L: .25 }; this.sword = buildSword(); this.sword.visible = false; this.trail = makeTrail(); blob ||= canvasTex(64, 64, (g) => { const q = g.createRadialGradient(32, 32, 4, 32, 32, 32); q.addColorStop(0, 'rgba(8,10,30,.45)'); q.addColorStop(1, 'rgba(8,10,30,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); }); this.shade = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })); this.root.add(this.shade); this.setLook(look);
+    this.feet = [1, -1].map((s, i) => ({ s, i, n: s > 0 ? 'R' : 'L', p: V(), from: V(), yaw: 0, fromYaw: 0, down: true, k: 1, lift: 0, pitch: 0 })); this.hair = { x: 0, z: 0, vx: 0, vz: 0 }; this.curl = { R: .25, L: .25 }; this.gear = []; this.sword = buildSword(); this.sword.visible = false; this.trail = makeTrail(); blob ||= canvasTex(64, 64, (g) => { const q = g.createRadialGradient(32, 32, 4, 32, 32, 32); q.addColorStop(0, 'rgba(8,10,30,.45)'); q.addColorStop(1, 'rgba(8,10,30,0)'); g.fillStyle = q; g.fillRect(0, 0, 64, 64); }); this.shade = new THREE.Mesh(new THREE.PlaneGeometry(.95, .95).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ map: blob, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 })); this.root.add(this.shade); this.setLook(look);
   }
-  setLook(look) { this.sword.removeFromParent(); if (this.model) { this.root.remove(this.model.group); this.model.dispose(); } this.look = look; this.model = buildCharacter(look, this.sheet); this.b = this.model.bones; this.root.add(this.model.group); this.b.handR.add(this.sword); this.sword.position.set(-.012, -.062, 0); if (this.local) this.b.head.scale.setScalar(.0001); this.blink = false; } // your own head is hidden in VR so it never blocks the view
+  setLook(look) { this.sword.removeFromParent(); if (this.model) { this.root.remove(this.model.group); this.model.dispose(); } this.look = look; this.model = buildCharacter(look, this.sheet); this.b = this.model.bones; this.root.add(this.model.group); this.b.handR.add(this.sword); this.sword.position.set(-.012, -.062, 0); for (const p of this.gear) this.b[p.bone].add(p.object); if (this.local) this.b.head.scale.setScalar(.0001); this.blink = false; } // your own head is hidden in VR so it never blocks the view
+  /** Another sword in the hand (colours from data.js). */
+  setSword(model) { const old = this.sword; this.sword = buildSword(model); this.sword.visible = old.visible; this.sword.position.copy(old.position); old.removeFromParent(); free(old); this.b.handR.add(this.sword); }
+  /** Replaces everything worn. parts come from gear.js. */
+  wear(parts) { for (const p of this.gear) { p.object.removeFromParent(); free(p.object); } this.gear = parts; for (const p of parts) this.b[p.bone].add(p.object); }
+  punch(dur = .34) { if (this.swing && this.swing.t < this.swing.dur * .7) return false; this.swing = { t: 0, dur, m: PUNCH, side: this.combo++ % 2 ? -1 : 1 }; return true; }
   place(x, y, z, yaw) { this.pos.set(x, y, z); this.yaw = yaw; this.last = null; }
   attack(dur = .5) { if (this.sword.visible && (!this.swing || this.swing.t > .3)) { this.swing = { t: 0, dur, m: SWINGS[this.combo++ % 3] }; return true; } }
   home(f, o) { const c = cos(this.yaw), s = sin(this.yaw), x = f.s * .1 * this.scale; o.set(this.pos.x + c * x, 0, this.pos.z - s * x); o.y = this.ground(o.x, o.z, this.pos.y); return o; }
@@ -35,7 +42,7 @@ export class Avatar {
     b.hips.position.set(hx, hy, hz); const tw = move * mix(.12, .2, run) * sin(ph); b.hips.rotation.set(-run * .1 - ss(0, .5, .92 - hy) * .25 * (tracked ? 1 : 0), tw * .6, move * .03 * sin(ph));
     // spine and head
     let lean = -.04 * move - .2 * run * Math.sign(fwd || 1) - A * .08 + this.dip * 1.4, roll = -side * .02, twist = -tw * 1.5; const breath = sin(this.t * 1.7) * .012, sw = this.swing; let cut = null;
-    if (sw) { sw.t += dt; const k = sw.t / sw.dur; if (k >= 1) this.swing = null; else cut = pose(sw.m, k); if (cut) { twist += cut[4]; lean -= .12; } }
+    if (sw) { sw.t += dt; const k = sw.t / sw.dur; if (k >= 1) this.swing = null; else cut = pose(sw.m, k); if (cut) { twist += cut[4] * (sw.side || 1); lean -= .12; } }
     lean += this.flinch * .4;
     if (neck) { const h = t2.set(hx, hy, hz), y = max(.2, neck.y - h.y); lean = -Math.atan2(-(neck.z - h.z), y); roll = -Math.atan2(neck.x - h.x, y); lean = min(.4, max(-1.3, lean)) - b.hips.rotation.x; twist = -b.hips.rotation.y; }
     b.spine.rotation.set(lean * .55, twist * .45, roll * .5); b.chest.rotation.set(lean * .45 + breath, twist * .55, roll * .5); b.neck.rotation.set(0, 0, 0);
@@ -90,17 +97,17 @@ export class Avatar {
       let ux, uz, el, wx = 0; const sg = s > 0 ? -1 : 1, swing = sin(ph) * sg; // arms swing against the legs
       ux = move * swing * mix(.42, .85, run) + sin(this.t * 1.1 + s) * .02; uz = .13 + .05 * run; el = mix(.16, mix(.35 + .15 * swing, 1.65, run), move); const A = this.airK; ux = mix(ux, s > 0 ? .5 : -.35, A); uz = mix(uz, .95, A); el = mix(el, .7, A);
       if (!move && !A && this.stance === 'cross') { ux = .62; uz = -.12; el = 1.75; } if (!move && !A && this.stance === 'hip' && s < 0) { ux = -.42; uz = .75; el = 1.55; } if (this.stance === 'wave' && s > 0) { ux = .3; uz = 2.2; el = .75 + sin(this.t * 7) * .35; }
-      if (this.sword.visible && s > 0 && !this.fall) { const g = 1 - run * .6; ux = mix(ux, .42, g); uz = mix(uz, .22, g); el = mix(el, .95, g); wx = -.15; if (cut) [ux, uz, el, wx] = cut; }
+      if (this.sword.visible && s > 0 && !this.fall) { const g = 1 - run * .6; ux = mix(ux, .42, g); uz = mix(uz, .22, g); el = mix(el, .95, g); wx = -.15; } if (cut && !this.fall && s === (this.swing?.side || 1)) [ux, uz, el, wx] = cut; else if (this.fist && !this.sword.visible && !run && !this.fall) { ux = .55; uz = .1; el = 1.75; } // guard up
       const k = damp(cut ? 40 : 16, dt); q0.setFromEuler(eu.set(ux, 0, s * uz, 'ZXY')); up.quaternion.slerp(q0, k); q0.setFromEuler(eu.set(el, this.stance === 'cross' && !move ? s * 1.0 : this.stance === 'hip' && s < 0 && !move ? -s * .9 : 0, 0, 'YXZ')); fo.quaternion.slerp(q0, k); q0.setFromEuler(eu.set(wx, 0, 0)); ha.quaternion.slerp(q0, k);
     }
   }
   #springs(dt) { // hair, coat tails and sash trail behind the movement
     const h = this.hair, c = cos(this.yaw), s = sin(this.yaw), lx = this.vel.x * c - this.vel.z * s, lz = this.vel.x * s + this.vel.z * c, n = Math.ceil(dt / .02), d = dt / n, wind = sin(this.t * 1.3) * .03 + sin(this.t * 2.9) * .015, yr = wrap(this.yaw - (this.oldYaw ?? this.yaw)) / dt; this.oldYaw = this.yaw;
     const tx = max(-.9, min(.7, lz * .13 - this.dipV * .12)) + wind, tz = max(-.5, min(.5, -lx * .09 - yr * .03)) + wind * .6; for (let i = 0; i < n; i++) { h.vx += ((tx - h.x) * 70 - h.vx * 9) * d; h.vz += ((tz - h.z) * 70 - h.vz * 9) * d; h.x += h.vx * d; h.z += h.vz * d; }
-    const b = this.b; b.tail.rotation.set(h.x, 0, h.z); b.hair.rotation.set(h.x * .35, 0, h.z * .4); b.cloth.rotation.set(h.x * .8, 0, h.z * .7);
+    const b = this.b; b.tail.rotation.set(h.x, 0, h.z); b.hair.rotation.set(h.x * .35, 0, h.z * .4); b.cloth.rotation.set(h.x * .8, 0, h.z * .7); for (const p of this.gear) { if (p.sway) p.object.rotation.set(max(-1.1, h.x * 1.1 - .03), 0, h.z * .5); if (p.sheath) p.object.visible = !this.sword.visible; }
   }
-  #fingers(dt, tr) { for (const [n, s] of [['R', 1], ['L', -1]]) { const w = tr?.hands?.[n]?.curl ?? (n === 'R' && this.sword.visible ? 1 : .22 + this.run * .5), c = this.curl[n] += (w - this.curl[n]) * damp(18, dt); for (let i = 0; i < 5; i++) { const point = tr?.hands?.[n]?.point && i === 1 ? .1 : 1; this.b[`f${i}a${n}`].rotation.z = -s * c * (i ? 1.35 : .5) * point; this.b[`f${i}b${n}`].rotation.z = -s * c * (i ? 1.7 : .9) * point; } } }
-  dispose() { this.model.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.root.removeFromParent(); this.trail.mesh.removeFromParent(); this.trail.mesh.geometry.dispose(); this.trail.mesh.material.dispose(); this.sword.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  #fingers(dt, tr) { for (const [n, s] of [['R', 1], ['L', -1]]) { const w = tr?.hands?.[n]?.curl ?? (n === 'R' && this.sword.visible || this.fist || this.swing?.side ? 1 : .22 + this.run * .5), c = this.curl[n] += (w - this.curl[n]) * damp(18, dt); for (let i = 0; i < 5; i++) { const point = tr?.hands?.[n]?.point && i === 1 ? .1 : 1; this.b[`f${i}a${n}`].rotation.z = -s * c * (i ? 1.35 : .5) * point; this.b[`f${i}b${n}`].rotation.z = -s * c * (i ? 1.7 : .9) * point; } } }
+  dispose() { this.wear([]); this.model.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.root.removeFromParent(); this.trail.mesh.removeFromParent(); this.trail.mesh.geometry.dispose(); this.trail.mesh.material.dispose(); this.sword.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }
 }
 function pose(m, k) { const e = (x) => x * x * (3 - 2 * x), l = (a, b, t) => a.map((x, i) => mix(x, b[i], t)); return k < .3 ? m[0] : k < .5 ? l(m[0], m[1], e((k - .3) / .2)) : k < .7 ? l(m[1], m[2], e((k - .5) / .2)) : m[2]; }
 /** Turns a bone to a world rotation. */

@@ -4,7 +4,7 @@ import { sfx, unlock } from './audio.js';
 // A target is { mesh, onHover(isOver, pointer), onDown(), onUp(), onClick(pointer) }.
 export class Pointers {
   constructor(renderer, camera, rig) {
-    this.renderer = renderer; this.camera = camera; this.targets = []; this.ray = new THREE.Raycaster(); this.enabled = true;
+    this.renderer = renderer; this.camera = camera; this.targets = []; this.ray = new THREE.Raycaster(); this.enabled = true; this.beams = true; // beams: draw the light ray from each controller
     this.xr = [0, 1].map(i => this.#controller(i, rig));
     this.mouse = { kind: 'mouse', active: false, ndc: new THREE.Vector2(), over: null, down: null };
     const el = renderer.domElement;
@@ -40,7 +40,7 @@ export class Pointers {
       else { this.camera.updateMatrixWorld(); this.ray.setFromCamera(p.ndc, this.camera); }
       hit = this.ray.intersectObjects(this.targets.map(t => t.mesh), false)[0] || null;
     }
-    const over = hit && this.targets.find(t => t.mesh === hit.object);
+    p.uv = hit?.uv || null; const over = hit && this.targets.find(t => t.mesh === hit.object);
     if (over !== p.over) { const old = p.over; p.over = over || null; old?.onHover?.(false, p); if (over) { over.onHover?.(true, p); pulse(p, .25, 25); } }
     return hit;
   }
@@ -51,7 +51,7 @@ export class Pointers {
     for (const p of this.xr) {
       if (!xr || !p.source) { p.dot.visible = false; continue; }
       const hit = this.#cast(p), d = hit ? hit.distance : 3;
-      p.beam.scale.z = d; p.beam.material.uniforms.k.value = hit ? .95 : .4;
+      p.beam.visible = this.beams; p.beam.scale.z = d; p.beam.material.uniforms.k.value = hit ? .95 : .4;
       p.dot.visible = !!hit; if (hit) { p.dot.position.set(0, 0, -d + .004); p.dot.scale.setScalar(d / 2.2 * (p.down ? .7 : 1)); }
     }
     if (!xr && this.mouse.active) { this.#cast(this.mouse); this.renderer.domElement.style.cursor = this.mouse.over ? 'pointer' : ''; }
