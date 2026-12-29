@@ -16,6 +16,7 @@ import { DASH, ENEMIES, ITEMS, QUESTS, RARITY, SHOPS } from './data.js';
 import { sfx, music, ambience } from './audio.js';
 import { Traces, Weather } from './effects.js';
 import { wind } from './nature.js';
+import { Net } from './net.js';
 // Rookie Island: walking, jumping, sword, your own body, the wardrobe and the islanders. The fighting is in combat.js and melee.js, levels and belongings in progress.js, the menu in menu.js.
 const { sin, cos, PI, abs, min, max, hypot } = Math, clamp = THREE.MathUtils.clamp, UP = THREE.Object3D.DEFAULT_UP, wrap = (a) => Math.atan2(sin(a), cos(a)), GREEN = '#46f04a';
 const L = (hair, hairColor, face, eyes, skin, clothes, colors, extra, body) => ({ hair, hairColor, face, eyes, skin, top: clothes, colors, bottom: clothes, colors2: colors, extra, body });
@@ -46,7 +47,7 @@ export class World {
     this.look = loadLook(); this.me = new Avatar(this.look, { ground, sheet: 512 }); this.double = new Avatar(this.look, { ground: () => .12, sheet: 1024 }); g.add(this.me.root, this.double.root); this.double.place(-1.75, .12, -3.5, PI - .5); this.#stand();
     this.pos = new THREE.Vector3(0, 0, 0); this.vy = 0; this.air = false; this.running = false; this.lift = 0; this.yaw = 0; this.pitch = -.12; this.btn = {};
     this.traces = new Traces(this.own); this.weather = new Weather(this.own, this.sky, this.hemi, moon); this.wet = 0; ambience.start({ shore: island.shore, trees: island.trees, gull: (i) => this.weather.gull(i, this.t) });
-    this.progress = new Progress(); this.quests = new Quests(this.progress); this.combat = new Combat(this, folk.filter(a => a.kind === 'bandit')); this.melee = new Melee(this); this.menu = new Menu(this); this.hud = new Hud(this); this.dash = this.leap = this.fly = null; this.rest = 0; this.slot = 0; this.ghosts = new Ghosts(this.own); this.#gear('sword'); this.stop = this.progress.on((e, d) => this.#news(e, d)); this.targets = []; this.#sign(f, pir); this.#wardrobe();
+    this.progress = new Progress(); this.quests = new Quests(this.progress); this.combat = new Combat(this, folk.filter(a => a.kind === 'bandit')); this.melee = new Melee(this); this.net = new Net(this, (name) => label(name, '', '')); this.menu = new Menu(this); this.hud = new Hud(this); this.dash = this.leap = this.fly = null; this.rest = 0; this.slot = 0; this.ghosts = new Ghosts(this.own); this.#gear('sword'); this.stop = this.progress.on((e, d) => this.#news(e, d)); this.targets = []; this.#sign(f, pir); this.#wardrobe();
     this.kd = (e) => { if (e.metaKey || e.ctrlKey) return; if (e.code === 'Space') e.preventDefault(); if (!e.repeat) { if (e.code === 'KeyE') this.#draw(); if (e.code === 'KeyF') this.#cut(); const i = ['KeyZ', 'KeyX', 'KeyC', 'KeyV'].indexOf(e.code); if (i >= 0) { this.slot = i; this.#cast(i); } if (e.code === 'KeyM') this.menu.toggle(); if (e.code === 'Escape') this.menu.hide(); } this.keys.add(e.code); }; this.ku = (e) => this.keys.delete(e.code); this.blur = () => this.keys.clear(); addEventListener('keydown', this.kd); addEventListener('keyup', this.ku); addEventListener('blur', this.blur);
     let last = null; const el = renderer.domElement; this.pd = (e) => { if (!pointers.mouse.over) last = [e.clientX, e.clientY]; }; this.pm = (e) => { if (!last || renderer.xr.isPresenting) return; this.yaw += (e.clientX - last[0]) * -.005; this.pitch = clamp(this.pitch - (e.clientY - last[1]) * .004, -1.1, .5); last = [e.clientX, e.clientY]; }; this.pu = () => { last = null; }; el.addEventListener('pointerdown', this.pd); addEventListener('pointermove', this.pm); addEventListener('pointerup', this.pu);
   }
@@ -155,7 +156,7 @@ export class World {
       rig.position.copy(this.pos); let d = 3.5; const v = new THREE.Vector3(sin(this.yaw) * cos(this.pitch), -sin(this.pitch), cos(this.yaw) * cos(this.pitch)), eye = new THREE.Vector3(); for (let i = 1; i <= 8; i++) { eye.copy(this.pos).addScaledVector(v, i / 8 * 3.5); eye.y += 1.2; const c = collide(eye.clone(), .15); if (eye.y + .2 < ground(eye.x, eye.z, eye.y) || hypot(c.x - eye.x, c.z - eye.z) > .02) { d = max(.9, (i - 1) / 8 * 3.5); break; } } this.dist = min(d, (this.dist ?? d) + dt * 4); cam.position.set(0, 1.62, 0).addScaledVector(v, this.dist); cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     }
     me.update(dt, tr); this.combat.update(dt, xr); this.melee.update(dt, xr); me.fist = !me.sword.visible && !this.menu.open && this.combat.bandits.some(a => !a.gone && !a.downed && hypot(a.pos.x - this.pos.x, a.pos.z - this.pos.z) < 4); if (xr && me.sword.visible && me.trail.speed > 5.5 && !(this.whoosh > this.t)) { this.whoosh = this.t + .32; sfx.swing(min(1.3, me.trail.speed / 9)); }
-    this.#walk(me); this.#nature(dt); this.#mirror(dt, tr); this.#folk(dt); this.#aimable(); this.menu.update(dt); this.hud.update(dt);
+    this.#walk(me); this.#nature(dt); this.#mirror(dt, tr); this.net.update(dt, tr); for (const f of this.net.friends.values()) this.#walk(f.a); this.#folk(dt); this.#aimable(); this.menu.update(dt); this.hud.update(dt);
   }
   /** Sounds and marks for every foot of any character that has just touched the ground. */
   #walk(a) { for (const f of a.feet) { if (f.down && f.was === false && a.speed > .25) { const s = surfaceAt(f.p.x, f.p.z, f.p.y + .1), k = min(1, a.speed / 5); sfx.step(s, k, a === this.me ? null : { x: f.p.x, y: f.p.y, z: f.p.z }); this.traces.step(f.p, f.yaw, s, k); } f.was = f.down; } }
@@ -173,14 +174,14 @@ export class World {
   }
   #folk(dt) {
     for (const a of folk) {
-      const dx = this.pos.x - a.pos.x, dz = this.pos.z - a.pos.z, d = hypot(dx, dz); a.root.visible = d < 70 && !a.gone; a.trail.mesh.visible &&= a.root.visible; if (!a.root.visible) { if (a.gone) this.combat.bandit(a, dt, d); continue; } a.model.setDetail(d < (a.kind === 'bandit' ? 9 : 16)); a.tag.visible = d < 28; if (a.tag.ring) a.tag.ring.scale.setScalar(1 + sin(this.t * 2.4) * .04);
+      const dx = this.pos.x - a.pos.x, dz = this.pos.z - a.pos.z, d = hypot(dx, dz); a.root.visible = d < 70 && !a.gone; a.trail.mesh.visible &&= a.root.visible; if (!a.root.visible) { if (a.gone || a.kind === 'bandit' && this.net.prey.some(p => hypot(p.pos.x - a.pos.x, p.pos.z - a.pos.z) < 70)) this.combat.bandit(a, dt); continue; } // a friend may be fighting far from you a.model.setDetail(d < (a.kind === 'bandit' ? 9 : 16)); a.tag.visible = d < 28; if (a.tag.ring) a.tag.ring.scale.setScalar(1 + sin(this.t * 2.4) * .04);
       a.due = (a.due || 0) + dt; if (d > 25 && a.due < .055) continue; const s = min(.1, a.due); a.due = 0; const see = d < 7 ? clamp(wrap(Math.atan2(-dx, -dz) - a.yaw), -1.1, 1.1) : 0; a.lookYaw = (a.lookYaw || 0) + (see - (a.lookYaw || 0)) * (1 - Math.exp(-5 * s));
-      if (a.kind === 'bandit') this.combat.bandit(a, s, d);
+      if (a.kind === 'bandit') this.combat.bandit(a, s);
       a.update(s); if (d < 16) this.#walk(a);
     }
   }
   dispose() {
-    this.gone = true; this.stop(); this.ghosts.dispose(); this.menu.dispose(); this.hud.dispose(); this.combat.dispose(); this.pointers.beams = true; music.stop(); ambience.stop(); removeEventListener('keydown', this.kd); removeEventListener('keyup', this.ku); removeEventListener('blur', this.blur); this.renderer.domElement.removeEventListener('pointerdown', this.pd); removeEventListener('pointermove', this.pm); removeEventListener('pointerup', this.pu); this.pointers.setTargets([]); this.pointers.xr.forEach(p => { p.model.visible = true; });
+    this.gone = true; this.net.leave(); this.stop(); this.ghosts.dispose(); this.menu.dispose(); this.hud.dispose(); this.combat.dispose(); this.pointers.beams = true; music.stop(); ambience.stop(); removeEventListener('keydown', this.kd); removeEventListener('keyup', this.ku); removeEventListener('blur', this.blur); this.renderer.domElement.removeEventListener('pointerdown', this.pd); removeEventListener('pointermove', this.pm); removeEventListener('pointerup', this.pu); this.pointers.setTargets([]); this.pointers.xr.forEach(p => { p.model.visible = true; });
     this.group.remove(island.group); for (const a of folk) { if (a.ask) a.ask.visible = false; a.root.removeFromParent(); a.trail.mesh.removeFromParent(); } this.me.dispose(); this.double.dispose(); this.renderer.shadowMap.enabled = false; this.moon.shadow.map?.dispose(); this.own.traverse(o => { o.geometry?.dispose(); const m = o.material; if (m?.map?.isCanvasTexture) m.map.dispose(); m?.dispose?.(); }); this.skyMap.renderTarget?.dispose(); this.skyMap.dispose();
   }
 }
