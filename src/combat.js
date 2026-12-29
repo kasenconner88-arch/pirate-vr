@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { canvasTex, glow } from './environment.js';
 import { ENEMIES, ENERGY, ITEMS } from './data.js';
-import { ground, collide, ARENA } from './island.js';
+import { ground, collide, ARENAS } from './island.js';
 import { pulse } from './input.js';
 import { sfx } from './audio.js';
 // The bandit field: bandits wander until you step in, then chase and punch in slow combos of five; only the fifth punch throws you back.
 const { sin, cos, PI, abs, min, max, hypot, exp, random } = Math, wrap = (a) => Math.atan2(sin(a), cos(a)), V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const REACH = 1.75, FAST = 2.2; // FAST: metres per second the blade tip needs, so resting it on someone does nothing
-export const inField = (p, edge) => hypot(p.x - ARENA.x, p.z - ARENA.z) < ARENA.r + edge;
+export const inField = (p, edge, fields = ARENAS) => fields.some(F => hypot(p.x - F.x, p.z - F.z) < F.r + edge);
 const bar = (w, h, order) => { const s = [['#14121c', .03], ['#f0483e', 0]].map(([color, pad], i) => { const o = new THREE.Sprite(new THREE.SpriteMaterial({ color, depthWrite: false, depthTest: order < 900, transparent: true, toneMapped: false })); o.scale.set(w + pad * w, h * (i ? 1 : 1.5), 1); o.renderOrder = order + i; return o; }), g = new THREE.Group(); g.add(...s); g.set = (k) => { s[1].visible = k > .005; s[1].scale.x = w * k; s[1].center.x = .5 / max(k, .005); }; return g; };
 export class Combat {
   constructor(world, bandits) {
@@ -19,7 +19,7 @@ export class Combat {
     for (let i = 0; i < 8; i++) { const t = canvasTex(192, 112, () => {}), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false, toneMapped: false })); s.scale.set(.62, .36, 1); s.renderOrder = 20; s.visible = false; world.own.add(s); this.numbers.push(s); }
     for (let i = 0; i < 24; i++) { const s = glow(1, '#fff2c4', 1); s.visible = false; world.own.add(s); this.sparks.push(s); }
   }
-  #reset(a) { const h = a.home0; a.place(h.x, ground(h.x, h.z, 0), h.z, h.yaw); a.downed = a.gone = false; a.fall = 0; a.swing = null; a.def = ENEMIES[a.type]; a.hp = a.def.hp; a.by = new Set(); a.stop = 0; a.scale = a.def.scale || 1; a.mode = 'wander'; a.wait = random() * 3; a.goal = null; a.rest = 1; a.act = null; a.step = 1; a.since = 0; a.stun = a.safe = 0; a.push = V(); }
+  #reset(a) { const h = a.home0; a.field = ARENAS.find(F => inField(h, 0, [F])); a.place(h.x, ground(h.x, h.z, 0), h.z, h.yaw); a.downed = a.gone = false; a.fall = 0; a.swing = null; a.def = ENEMIES[a.type]; a.hp = a.def.hp; a.by = new Set(); a.stop = 0; a.scale = a.def.scale || 1; a.mode = 'wander'; a.wait = random() * 3; a.goal = null; a.rest = 1; a.act = null; a.step = 1; a.since = 0; a.stun = a.safe = 0; a.push = V(); }
   #number(p, n) { const s = this.numbers.find(q => !q.visible) || this.numbers[0], t = s.material.map, g = t.image.getContext('2d'); g.clearRect(0, 0, 192, 112); g.font = '700 84px Merriweather'; g.textAlign = 'center'; g.lineJoin = 'round'; g.fillStyle = '#0b0a10'; g.fillText(n, 101, 91); g.strokeStyle = '#0b0a10'; g.lineWidth = 10; g.strokeText(n, 96, 85); g.fillStyle = '#ff6f66'; g.fillText(n, 96, 85); t.needsUpdate = true; s.position.set(p.x + (random() - .5) * .5, p.y + .55, p.z); s.t = 0; s.visible = true; }
   spark(p, size, color = '#fff2c4') { const s = this.sparks.find(q => !q.visible) || this.sparks[0]; s.material.color.set(color); s.position.copy(p); s.t = 0; s.size = size; s.visible = true; }
   // ---- your sword ----
@@ -50,7 +50,7 @@ export class Combat {
     const me = this.w.me, slide = a.push.length(); if (slide > .05) { a.pos.addScaledVector(a.push, dt); a.push.multiplyScalar(exp(-8 * dt)); }
     if (a.downed) { if ((a.timer += dt) > 3) { a.gone = true; a.timer = 0; this.spark(V(a.pos.x, a.pos.y + .3, a.pos.z), 2.8); } }
     else {
-      const here = inField(me.pos, 1.5) && !this.out, dx = me.pos.x - a.pos.x, dz = me.pos.z - a.pos.z, face = (x, z, k) => { a.yaw += wrap(Math.atan2(-x, -z) - a.yaw) * (1 - exp(-k * dt)); }, go = (x, z, v) => { const l = hypot(x, z) || 1; a.pos.x += x / l * v * dt; a.pos.z += z / l * v * dt; };
+      const here = inField(me.pos, 1.5, [a.field]) && !this.out, dx = me.pos.x - a.pos.x, dz = me.pos.z - a.pos.z, face = (x, z, k) => { a.yaw += wrap(Math.atan2(-x, -z) - a.yaw) * (1 - exp(-k * dt)); }, go = (x, z, v) => { const l = hypot(x, z) || 1; a.pos.x += x / l * v * dt; a.pos.z += z / l * v * dt; };
       if (a.mode === 'wander' && here && d < a.def.aggro) { a.mode = 'fight'; a.rest = .5 + random(); } if (a.mode === 'fight' && !here) { a.mode = 'wander'; a.goal = null; a.wait = 1; a.swing = a.act = null; a.step = 1; a.hp = a.def.hp; a.by.clear(); }
       if (a.mode === 'fight') {
         const C = a.def.combo, act = a.act; a.since += dt; if (!act && (a.since > C.reset || d > C.reach + 1)) a.step = 1;
@@ -66,7 +66,7 @@ export class Combat {
       } else { a.near = false; if (a.wait > 0) a.wait -= dt; else { a.goal ||= V(a.home0.x + (random() - .5) * 12, 0, a.home0.z + (random() - .5) * 12); const gx = a.goal.x - a.pos.x, gz = a.goal.z - a.pos.z; if (hypot(gx, gz) < .5) { a.goal = null; a.wait = 2 + random() * 5; } else { face(gx, gz, 4); go(-sin(a.yaw), -cos(a.yaw), 1.3); } } }
       const apart = (p, r) => { const x = a.pos.x - p.x, z = a.pos.z - p.z, l = hypot(x, z) || .01; if (l < r) { a.pos.x += x / l * (r - l) * .5; a.pos.z += z / l * (r - l) * .5; } }; apart(me.pos, .75); for (const b of this.bandits) if (b !== a && !b.gone && !b.downed) apart(b.pos, .95);
     }
-    collide(a.pos); const x = a.pos.x - ARENA.x, z = a.pos.z - ARENA.z, l = hypot(x, z), R = ARENA.r + 1; if (l > R) { a.pos.x = ARENA.x + x / l * R; a.pos.z = ARENA.z + z / l * R; } a.pos.y = ground(a.pos.x, a.pos.z, a.pos.y);
+    collide(a.pos); const F = a.field, x = a.pos.x - F.x, z = a.pos.z - F.z, l = hypot(x, z), R = F.r + 1; if (l > R) { a.pos.x = F.x + x / l * R; a.pos.z = F.z + z / l * R; } a.pos.y = ground(a.pos.x, a.pos.z, a.pos.y);
     a.fist = a.mode === 'fight'; a.life.visible = !a.downed && a.hp < a.def.hp; a.life.set(a.hp / a.def.hp); a.tag.visible &&= !a.downed;
   }
   update(dt, xr) {

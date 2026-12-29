@@ -58,7 +58,7 @@ export class Avatar {
       if (this.air) { // legs tuck under the body, one higher than the other
         ft.down = false; ft.k = 0; t1.y = this.pos.y + (ft.i ? .1 : .26) * S; t1.x += sin(this.yaw) * (ft.i ? .16 : -.12) * S; t1.z += cos(this.yaw) * (ft.i ? .16 : -.12) * S; ft.p.lerp(t1, damp(14, dt)); ft.p.x += this.vel.x * dt * .9; ft.p.z += this.vel.z * dt * .9; ft.yaw = this.yaw; ft.pitch += (-.5 - ft.pitch) * damp(10, dt); ft.heel = 0; ft.wasAir = true; continue;
       }
-      if (ft.wasAir) { ft.wasAir = false; ft.down = true; ft.p.copy(t1); ft.pitch = 0; ft.k = 1; }
+      if (ft.wasAir) { ft.wasAir = false; ft.down = ft.was = true; ft.p.copy(t1); ft.pitch = 0; ft.k = 1; }
       if (moving) {
         if (p < duty) { const far = hypot(ft.p.x - t1.x, ft.p.z - t1.z) / S; if (far > (ft.down ? .64 : .5)) { ft.down = false; ft.p.lerp(t1, damp(18, dt)); ft.p.y += .02 * S; ft.yaw = this.yaw; continue; } // left behind by a sudden turn: quick recovery step
           if (!ft.down) { ft.down = true; ft.p.y = this.ground(ft.p.x, ft.p.z, this.pos.y); } const k = ss(.6, 1, p / duty); ft.heel = k * .075; ft.pitch = -k * .75 * (1 - .3 * run); } // heel peels off late in the step

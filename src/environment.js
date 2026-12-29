@@ -37,22 +37,33 @@ gl_FragColor=vec4(clamp(c,0.,1.),1.);}` });
   renderer.setRenderTarget(rt); renderer.render(q, cam); renderer.setRenderTarget(old); renderer.xr.enabled = xr; m.dispose(); q.geometry.dispose();
   return rt.texture;
 }
-export function makeSky(map) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { map: { value: map }, flash: { value: 0 } },
+let puffs; const cloudTex = () => puffs ||= (() => { const N = 256, R = (n) => { const a = Array.from({ length: n * n }, () => Math.random()); return (x, y) => { const u = x * n / N, v = y * n / N, i = Math.floor(u), j = Math.floor(v), f = (t) => t * t * (3 - 2 * t), a0 = f(u - i), b0 = f(v - j), g = (p, q) => a[(q % n) * n + p % n]; return (g(i, j) * (1 - a0) + g(i + 1, j) * a0) * (1 - b0) + (g(i, j + 1) * (1 - a0) + g(i + 1, j + 1) * a0) * b0; }; }, O = [4, 8, 16, 32, 64].map(R), d = new Uint8Array(N * N); for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) d[y * N + x] = 255 * O.reduce((s, o, k) => s + o(x, y) * .5 ** (k + 1), .015); const t = new THREE.DataTexture(d, N, N, THREE.RedFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })();
+/** clouds: a layer that drifts by and closes up when `storm` rises to 1. */
+export function makeSky(map, clouds = false) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(400, 48, 32), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, defines: clouds ? { CLOUDS: 1 } : {}, uniforms: { map: { value: map }, flash: { value: 0 }, storm: { value: 0 }, t: { value: 0 }, puffs: { value: clouds ? cloudTex() : null } },
     vertexShader: 'varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec3 d;uniform sampler2D map;uniform float flash;${DIR}void main(){vec3 n=normalize(d);vec3 c=texture2D(map,skyUv(n)).rgb;c+=c*flash*2.2*smoothstep(.2,-.8,n.x)*vec3(.8,.95,1.2);gl_FragColor=vec4(c,1.);}` }));
+    fragmentShader: `varying vec3 d;uniform sampler2D map;uniform sampler2D puffs;uniform float flash,storm,t;${DIR}void main(){vec3 n=normalize(d);vec3 c=texture2D(map,skyUv(n)).rgb;
+#ifdef CLOUDS
+if(n.y>0.){float a=atan(n.x,-n.z)*.63662;float k=texture2D(puffs,vec2(a+t*.0022,n.y*1.9)).r*.62+texture2D(puffs,vec2(a*3.+t*.005,n.y*5.+t*.0006)).r*.38;float up=texture2D(puffs,vec2(a+t*.0022-.012,n.y*1.9+.035)).r;float D=smoothstep(.55-storm*.42,.74-storm*.36,k)*smoothstep(.0,.09,n.y)*mix(smoothstep(.62,.3,n.y),1.,storm);vec3 q=mix(mix(vec3(.07,.17,.42),vec3(.50,.66,.95),clamp(.5+(k-up)*3.2,0.,1.)),vec3(.05,.075,.13)+.16*(k-.3),storm);c=mix(c,q,D*mix(.62,.97,storm));}
+#endif
+c+=c*flash*2.2*smoothstep(.2,-.8,n.x)*vec3(.8,.95,1.2);gl_FragColor=vec4(c,1.);}` }));
   m.renderOrder = -10; m.frustumCulled = false; return m;
 }
-export function makeOcean(map, level, bright = 0) {
+/** shore: { map, area } terrain heights, so the water clears and foams towards a beach. */
+export function makeOcean(map, level, bright = 0, shore = null) {
   const geo = new THREE.PlaneGeometry(780, 780, 39, 39).rotateX(-Math.PI / 2);
-  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: { map: { value: map }, t: { value: 0 }, bright: { value: bright } },
+  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: { map: { value: map }, t: { value: 0 }, bright: { value: bright }, sm: { value: shore?.map }, sa: { value: new THREE.Vector4(...(shore?.area || [0, 0, 1, 1])) } }, transparent: !!shore, defines: shore ? { SHORE: level.toFixed(2) } : {},
     vertexShader: 'varying vec3 w;void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
     fragmentShader: `varying vec3 w;uniform sampler2D map;uniform float t;${DIR}
 vec2 wv(vec2 p,vec2 d,float k,float s,float a){float f=dot(p,d)*k+t*s;return d*a*(cos(f)+.35*cos(2.*f+1.3));}
-uniform float bright;vec2 cell(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=vec2(x,y);vec2 o=fract(sin(vec2(dot(i+g,vec2(127.1,311.7)),dot(i+g,vec2(269.5,183.3))))*43758.5453);float d=length(g+.5+.42*sin(t*.35+6.283*o)-f);if(d<a){b=a;a=d;}else b=min(b,d);}return vec2(a,b);}
+uniform sampler2D sm;uniform vec4 sa;uniform float bright;vec2 cell(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=vec2(x,y);vec2 o=fract(sin(vec2(dot(i+g,vec2(127.1,311.7)),dot(i+g,vec2(269.5,183.3))))*43758.5453);float d=length(g+.5+.42*sin(t*.35+6.283*o)-f);if(d<a){b=a;a=d;}else b=min(b,d);}return vec2(a,b);}
 void main(){vec3 v=w-cameraPosition;float L=length(v);if(bright>1.5){ // drawn, cartoon water: flat blue with drifting white foam lines
 vec2 q=w.xz*.052+vec2(sin(w.z*.05+t*.12),cos(w.x*.06+t*.1))*.35;vec2 e=cell(q);float ln=smoothstep(.055,.03+.02*smoothstep(40.,200.,L),e.y-e.x)*smoothstep(330.,60.,L);
-vec3 u=v/L;vec3 c=mix(vec3(.04,.30,.62),vec3(.10,.46,.82),smoothstep(.2,.75,e.x));c=mix(c,vec3(.20,.56,.90),smoothstep(50.,300.,L)*.6);c=mix(c,vec3(.72,.92,1.),ln*.85);vec3 z=texture2D(map,skyUv(normalize(vec3(u.x,.012,u.z)))).rgb;c=mix(c,z,smoothstep(180.,390.,L));gl_FragColor=vec4(c,1.);return;}v/=L;vec2 p=w.xz+vec2(sin(w.z*.21+t*.3),cos(w.x*.17+t*.25))*.7;float far=1./(1.+L*.022);
+vec3 u=v/L;vec3 c=mix(vec3(.04,.30,.62),vec3(.10,.46,.82),smoothstep(.2,.75,e.x));c=mix(c,vec3(.20,.56,.90),smoothstep(50.,300.,L)*.6);c=mix(c,vec3(.72,.92,1.),ln*.85);vec3 z=texture2D(map,skyUv(normalize(vec3(u.x,.012,u.z)))).rgb;c=mix(c,z,smoothstep(180.,390.,L));float al=1.;
+#ifdef SHORE
+vec2 du=(w.xz-sa.xy)/sa.zw;if(du.x>0.&&du.x<1.&&du.y>0.&&du.y<1.){float dp=SHORE-(texture2D(sm,du).r*12.-11.);c=mix(c,vec3(.13,.66,.76),smoothstep(3.,.2,dp)*.62);float wb=sin(w.x*.55+t*.2)*.55+sin(w.z*.47-t*.17)*.55;float fo=smoothstep(.80,.97,sin(dp*4.6+t*.85+wb))*smoothstep(1.5,.3,dp)*.75+smoothstep(.16+.05*sin(t*1.3+wb*3.),.04,dp)*.8;c=mix(c,vec3(.93,.99,1.),clamp(fo,0.,.9));al=mix(.38,1.,smoothstep(.05,1.7,dp));al=max(al,fo*.9);}
+#endif
+gl_FragColor=vec4(c,al);return;}v/=L;vec2 p=w.xz+vec2(sin(w.z*.21+t*.3),cos(w.x*.17+t*.25))*.7;float far=1./(1.+L*.022);
 vec2 g=wv(p,vec2(.8,.6),.32,.7,.13)+wv(p,vec2(-.5,.86),.55,.95,.11)+wv(p,vec2(.2,-.98),1.1,1.4,.09)+(wv(p,vec2(.93,-.36),2.3,2.,.08)+wv(p,vec2(-.7,-.7),4.1,2.7,.06))*far;
 g*=mix(.35,1.,far);vec3 n=normalize(vec3(-g.x,1.,-g.y));vec3 r=reflect(v,n);r.y=abs(r.y)+.015;vec3 sky=texture2D(map,skyUv(normalize(r))).rgb;
 float fr=.06+.94*pow(1.-max(dot(-v,n),0.),4.);float sx=mix(smoothstep(-.6,.6,v.x),1.,bright);
@@ -60,7 +71,7 @@ vec3 deep=mix(vec3(.02,.13,.19),vec3(.02,.26,.46),sx),shal=mix(vec3(.06,.33,.38)
 float crest=smoothstep(.1,.36,g.x*.6-g.y);vec3 c=mix(deep,shal,crest*.8);c=mix(c,sky,clamp(fr,0.,.9));
 float foam=smoothstep(.27,.33,g.x+g.y*.4)*far;c=mix(c,vec3(.86,.96,.97),foam*.5);
 vec3 hz=texture2D(map,skyUv(normalize(vec3(v.x,.012,v.z)))).rgb;c=mix(c,hz,smoothstep(120.,380.,L)*.85);gl_FragColor=vec4(c,1.);}` }));
-  m.position.y = level; m.onBeforeRender = () => { m.material.uniforms.t.value = performance.now() / 1000; }; return m;
+  m.position.y = level; if (shore) m.renderOrder = -5; /* water first, then the glows and labels in front of it */ m.onBeforeRender = () => { m.material.uniforms.t.value = performance.now() / 1000; }; return m;
 }
 export function canvasTex(w, h, draw, srgb = true) {
   const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);

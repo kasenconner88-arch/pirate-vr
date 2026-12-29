@@ -10,7 +10,7 @@ const $ = (i) => document.getElementById(i), msg = $('msg');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFramebufferScaleFactor(1.2); renderer.xr.setFoveation(.5);
 document.body.prepend(renderer.domElement);
-const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .05, 900), rig = new THREE.Group(); rig.add(camera); scene.add(rig); camera.position.y = 1.6;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, .08, 900), rig = new THREE.Group(); rig.add(camera); scene.add(rig); camera.position.y = 1.6;
 const pointers = new Pointers(renderer, camera, rig);
 
 // Full-view fade, attached to the head so it covers both eyes.

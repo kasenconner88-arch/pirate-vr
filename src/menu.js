@@ -46,13 +46,13 @@ class Sheet {
   at(uv) { const x = uv.x * this.W, y = (1 - uv.y) * this.H; return this.hot.findLast(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || null; }
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.tex.dispose(); }
 }
-/** Level, health, energy, exp, money and the four buttons: the first menu page, and always at the top left of your view. */
+/** Level, health, energy, exp and money: always at the top left of your view, and with four buttons the first menu page. */
 function playerCard(o, w, open) {
   const p = w.progress, s = p.s, c = w.combat, X = 40, W = 1120, line = (y, h, label, val, col, k) => { o.box(X, y, W, h, col, { k: max(0, min(1, k)) }); o.text(label, X + 32, y + h / 2 + 18, 50); o.text(val, X + W - 32, y + h / 2 + 18, 50, { a: 'right' }); };
   o.text(`Lv. ${num(s.level)}`, X + 6, 72, 54); o.text(`Title: ${w.id === 'pirates' ? 'Pirate' : 'Marine'}`, X + W - 6, 72, 54, { a: 'right', c: '#ffcf70' });
   line(104, 122, 'Health:', `${num(c.hp)}/${num(p.maxHp)}`, RED, c.hp / p.maxHp); line(250, 96, 'Energy:', `${num(c.energy)}/${num(p.maxEnergy)}`, TEAL, c.energy / p.maxEnergy); line(370, 122, p.boosted ? 'Exp (2x):' : 'Exp:', `${short(s.exp)}/${short(required(s.level))}`, GOLD, s.exp / required(s.level));
   o.box(X, 518, 548, 96, ['#6a5139', '#3a2c22']); o.coin(X + 56, 566, 38); o.text(`$${num(s.cash)}`, X + 116, 584, 48, { c: '#ffd9a0', w: 410 }); o.box(X + 572, 518, 548, 96, ['#454b60', '#262a38']); o.text(`Stat points: ${num(s.points)}`, X + 846, 584, 44, { a: 'center', c: s.points ? '#9df5a4' : '#b9d4ff', w: 500 });
-  [['stats', 'Stats', RED, 'stats'], ['inv', 'Inv.', BLUE, 'inv'], ['ally', 'Ally', GOLD, 'ally'], ['settings', 'Settings', VIOLET, 'gear']].forEach(([id, label, col, ic], i) => { const x = X + i * 286; o.button(id, x, 640, 262, 190, '', col, () => open(id), { r: 30 }); o.icon(ic, x + 63, 650, 136); o.text(label, x + 131, 838, 52, { a: 'center' }); });
+  if (open) [['stats', 'Stats', RED, 'stats'], ['inv', 'Inv.', BLUE, 'inv'], ['ally', 'Ally', GOLD, 'ally'], ['settings', 'Settings', VIOLET, 'gear']].forEach(([id, label, col, ic], i) => { const x = X + i * 286; o.button(id, x, 640, 262, 190, '', col, () => open(id), { r: 30 }); o.icon(ic, x + 63, 650, 136); o.text(label, x + 131, 838, 52, { a: 'center' }); });
 }
 const TABS = [['item', 'Items'], ['melee', 'Fruits'], ['sword', 'Swords'], ['accessory', 'Accessories']];
 export class Menu extends Sheet {
@@ -63,7 +63,7 @@ export class Menu extends Sheet {
   hide() { this.open = this.mesh.visible = false; this.over = null; }
   toggle() { this.open ? (this.hide(), sfx.press()) : this.show(); }
   place() { // in front of your face, and it walks along with you
-    const { camera, renderer } = this.w, m = this.mesh; if (renderer.xr.isPresenting) { const y = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y; m.scale.setScalar(1); m.position.set(camera.position.x - sin(y) * .72, camera.position.y - .1, camera.position.z - cos(y) * .72); m.rotation.set(-.1, y, 0, 'YXZ'); }
+    const { camera, renderer } = this.w, m = this.mesh; if (renderer.xr.isPresenting) { const y = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ').y; m.scale.setScalar(1); m.position.set(camera.position.x - sin(y) * 1.2, camera.position.y - .12, camera.position.z - cos(y) * 1.2); m.rotation.set(-.1, y, 0, 'YXZ'); }
     else { const h = 2 * Math.tan(camera.fov * PI / 360) * .8; m.scale.setScalar(min(1, h * .92 / .75, h * camera.aspect * .94 / .9)); m.position.set(0, 0, -.8).applyQuaternion(camera.quaternion).add(camera.position); m.quaternion.copy(camera.quaternion); }
   }
   click(p) { const b = p.uv && this.at(p.uv); if (b) this.press(b.id); }
@@ -118,7 +118,6 @@ export class Menu extends Sheet {
       g.fillStyle = '#5b5b5d'; g.strokeStyle = '#b9b9bb'; g.lineWidth = 5; g.beginPath(); g.roundRect(42, y + 12, 126, 126, 10); g.fill(); g.stroke(); this.item(id, 53, y + 23, 104); this.plain(d.name, 194, y + 66, 62, { w: 560 });
       if (own) { g.fillStyle = '#000'; g.beginPath(); g.ellipse(268, y + 104, 92, 24, -.03, 0, 7); g.fill(); this.plain('(Owned)', 268, y + 116, 38, { a: 'center', c: '#ff2e2e' }); } else this.plain(`$${num(d.price)}`, 194, y + 120, 46, { c: '#2bff2b' });
       d.abilities?.forEach((a, k) => { const by = y + 10 + k * 33; g.fillStyle = 'rgba(190,190,190,.35)'; g.fillRect(970, by, 130, 27); g.fillStyle = '#2d2d2f'; g.beginPath(); g.roundRect(934, by, 29, 27, 5); g.fill(); this.plain(KEYS[k], 948, by + 22, 23, { a: 'center' }); this.icon('star', 984, by + 2, 23); this.plain(`${a.mastery || 1}`, 1058, by + 22, 24, { a: 'center' }); });
-      if (d.kind === 'item') this.plain(this.facts(id)[1], 1104, y + 88, 32, { a: 'right', c: '#ececec', w: 440 });
       this.hot.push({ id: `buy:${id}`, x: 23, y, w: 1110, h: H - 8, fn: () => { if (own) { this.note = `You already own ${d.name}. Equip it in your inventory.`; sfx.no(); } else if (this.pick !== id) { this.pick = id; this.note = `Press again to buy ${d.name} for $${num(d.price)}.`; } else { const no = p.buy(id); if (no) sfx.no(); else { sfx.coin(); this.pick = null; } this.note = no || `${d.name} is yours. Find it in your inventory.`; } } });
     }); line(20, 20, 1160, 960); line(20, 112, 1160, 0); line(20, 912, 1160, 0); this.plain(this.note || 'Purchased fruits go to the Fruits tab of your inventory.', 44, 960, 38, { w: 1110 });
   }
@@ -129,29 +128,26 @@ export const KEYS = ['Z', 'X', 'C', 'V'];
 export class Hud {
   constructor(world) {
     this.w = world; const make = (W, H, w, k) => { const o = new Sheet(W, H, w, k); o.mesh.renderOrder = 50; o.mesh.material.depthTest = false; world.camera.add(o.mesh); return o; };
-    this.card = make(1200, 870, .36, .5); this.quest = make(660, 260, .3); this.slots = make(480, 280, .23); this.said = make(1100, 150, .62); this.said.mesh.renderOrder = 945; this.said.mesh.visible = false; this.slots.mesh.material.opacity = .85; this.queue = []; this.folded = false;
-    this.quest.target = { mesh: this.quest.mesh, onClick: (p) => { if (p.uv && this.quest.at(p.uv)) { this.folded = !this.folded; sfx.press(); } } }; this.card.target = { mesh: this.card.mesh, onClick: (p) => { const b = p.uv && this.card.at(p.uv); if (b) b.fn(); } };
+    this.card = make(1200, 634, .36, .5); this.quest = make(660, 260, .3); this.slots = make(480, 280, .23); this.said = make(1100, 150, .62); this.said.mesh.renderOrder = 945; this.said.mesh.visible = false; this.slots.mesh.material.opacity = this.card.mesh.material.opacity = this.quest.mesh.material.opacity = .8; this.queue = [];
   }
-  get targets() { return this.w.quests.active ? [this.card.target, this.quest.target] : [this.card.target]; }
   /** Shows a short message in front of you; messages wait for each other. */
   say(text, color = '#fff') { if (this.queue.at(-1)?.[0] !== text) this.queue.push([text, color]); if (this.queue.length > 5) this.queue.splice(1, 1); }
   #place() { // in a headset well inside the view, on a screen along its edges
-    const { renderer, camera, menu, quests } = this.w, xr = renderer.xr.isPresenting, on = !menu.open, h = Math.tan(camera.fov * PI / 360), w = h * camera.aspect, k = min(1.35, w * .9 / .36), set = (o, x, y, s, X, Y) => { const m = o.mesh, H = m.geometry.parameters; xr ? (m.position.set(x, y, -1), m.scale.setScalar(o === this.said ? 1 : 1.3), m.rotation.set(Math.atan2(y, Math.hypot(x, 1)), Math.atan2(-x, 1), 0, 'YXZ')) : (m.position.set(X * (w - H.width * s / 2 - .02), Y === 0 ? 0 : Y * (h - H.height * s / 2 - .02), -1), m.scale.setScalar(s), m.rotation.set(0, 0, 0)); };
-    set(this.card, -.27, .22, k, -1, 1); set(this.quest, -.27, -.05, k, -1, 0); set(this.slots, .25, -.27, k, 1, -1); set(this.said, .3, .2, min(1, w * 1.8 / .62), 0, 0); if (!xr) this.said.mesh.position.y = h * .3; this.card.mesh.visible = this.slots.mesh.visible = on; this.quest.mesh.visible = on && !!quests.active;
+    const { renderer, camera, menu, quests } = this.w, xr = renderer.xr.isPresenting, on = !menu.open, h = Math.tan(camera.fov * PI / 360), w = h * camera.aspect, k = min(1.15, w * .9 / .36), D = 1.6, set = (o, x, y, s, X, Y) => { const m = o.mesh, H = m.geometry.parameters; xr ? (m.position.set(x * D, y * D, -D), m.scale.setScalar(D * (o === this.said ? .85 : 1.05)), m.rotation.set(Math.atan2(y, Math.hypot(x, 1)), Math.atan2(-x, 1), 0, 'YXZ')) : (m.position.set(X * (w - H.width * s / 2 - .02), Y === 0 ? 0 : Y * (h - H.height * s / 2 - .02), -1), m.scale.setScalar(s), m.rotation.set(0, 0, 0)); };
+    set(this.card, -.27, .22, k, -1, 1); set(this.quest, -.27, -.05, k, -1, 0); set(this.slots, .25, -.27, k, 1, -1); set(this.said, .3, .2, min(1, w * 1.8 / .62), 0, 0); if (!xr) this.said.mesh.position.y = h * .3; this.card.mesh.visible = on; this.slots.mesh.visible = on && !!this.w.melee.style.abilities.length; this.quest.mesh.visible = on && !!quests.active;
   }
   /** Redraws a panel only when what it shows has changed, and at most four times a second for the big one. */
   #fresh(o, dt, every, key, draw) { o.age = (o.age ?? 9) + dt; if (!o.mesh.visible || o.key === key || o.age < every) return; o.key = key; o.age = 0; o.clear(); draw(); o.done(); }
   update(dt) {
-    this.#place(); const { progress: p, combat: c, quests, melee, pointers, slot } = this.w, s = p.s, have = p.mastery(s.equipped.melee), q = quests.active, list = melee.style.abilities, left = list.map(a => ceil(melee.left(a)));
-    const over = [...pointers.xr, pointers.mouse].find(x => x.over === this.card.target && x.uv); this.card.over = over ? this.card.at(over.uv)?.id : null;
-    this.#fresh(this.card, dt, .25, [s.level, s.exp, s.cash, s.points, ceil(c.hp), p.maxHp, ceil(c.energy / 4), p.maxEnergy, p.boosted, this.card.over].join(), () => playerCard(this.card, this.w, (id) => this.w.menu.show(id)));
-    if (q) this.#fresh(this.quest, dt, 0, [q.id, q.done, this.folded].join(), () => this.#quest(q)); this.#fresh(this.slots, dt, .05, [left, slot, melee.style.name, have, list.map(a => c.energy >= a.energy)].join(), () => this.#slots(list, left, slot, c, have));
+    this.#place(); const { progress: p, combat: c, quests, melee, slot } = this.w, s = p.s, have = p.mastery(s.equipped.melee), q = quests.active, list = melee.style.abilities, left = list.map(a => ceil(melee.left(a)));
+    this.#fresh(this.card, dt, .25, [s.level, s.exp, s.cash, s.points, ceil(c.hp), p.maxHp, ceil(c.energy / 4), p.maxEnergy, p.boosted].join(), () => playerCard(this.card, this.w));
+    if (q) this.#fresh(this.quest, dt, 0, [q.id, q.done].join(), () => this.#quest(q)); if (list.length) this.#fresh(this.slots, dt, .05, [left, slot, melee.style.name, have, list.map(a => c.energy >= a.energy)].join(), () => this.#slots(list, left, slot, c, have));
     const o = this.said, m = o.mesh; if (this.queue.length) { if (!m.visible) { const [t, col] = this.queue[0]; o.clear(); o.text(t, 550, 98, 60, { a: 'center', c: col, w: 1060 }); o.done(); m.visible = true; this.life = 0; } this.life += dt; m.material.opacity = min(1, this.life * 6, max(0, (2.3 - this.life) * 3)); if (this.life > 2.3 / (1 + .4 * (this.queue.length - 1))) { this.queue.shift(); m.visible = false; } }
   }
   #quest(q) {
-    const o = this.quest, g = o.g, put = (t, y) => { g.font = `600 42px ${PLAIN}`; g.fillStyle = '#f4f7ee'; g.textAlign = 'left'; g.fillText(t, 16, y); }; if (!this.folded) { g.fillStyle = 'rgba(14,30,10,.62)'; g.fillRect(0, 46, 660, 214); } g.fillStyle = 'rgba(8,20,6,.8)'; g.fillRect(0, 0, 660, 46); g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(562, 0, 98, 46);
-    g.font = `700 34px ${PLAIN}`; g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 10; g.strokeStyle = '#000'; g.strokeText('QUEST', 16, 35); g.fillStyle = '#fff'; g.fillText('QUEST', 16, 35); g.textAlign = 'center'; g.fillText(this.folded ? '+' : '\u2013', 611, 35); o.hot.push({ id: 'fold', x: 540, y: 0, w: 120, h: 60 });
-    if (!this.folded) { put(`Defeat ${q.count} ${ENEMIES[q.enemy].name}s (${q.done}/${q.count})`, 96); put('Reward:', 144); put(`$${num(q.cash)}`, 192); put(`${num(q.exp)} EXP`, 240); }
+    const o = this.quest, g = o.g, put = (t, y) => { g.font = `600 42px ${PLAIN}`; g.fillStyle = '#f4f7ee'; g.textAlign = 'left'; g.fillText(t, 16, y); }; g.fillStyle = 'rgba(14,30,10,.62)'; g.fillRect(0, 46, 660, 214); g.fillStyle = 'rgba(8,20,6,.8)'; g.fillRect(0, 0, 660, 46);
+    g.font = `700 34px ${PLAIN}`; g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 10; g.strokeStyle = '#000'; g.strokeText('QUEST', 16, 35); g.fillStyle = '#fff'; g.fillText('QUEST', 16, 35);
+    put(`Defeat ${q.count} ${ENEMIES[q.enemy].name}s (${q.done}/${q.count})`, 96); put('Reward:', 144); put(`$${num(q.cash)}`, 192); put(`${num(q.exp)} EXP`, 240);
   }
   #slots(list, left, slot, c, have) {
     const o = this.slots, g = o.g; o.text(list[slot].name, 240, 40, 30, { a: 'center', w: 440 });

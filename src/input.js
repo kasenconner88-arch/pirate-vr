@@ -27,9 +27,9 @@ export class Pointers {
     dot.children.forEach(m => { m.renderOrder = 60; }); dot.visible = false; node.add(beam, dot); const model = controllerModel(); grip.add(model);
     const p = { kind: 'xr', node, grip, model, beam, dot, source: null, over: null, down: null };
     node.visible = grip.visible = false;
-    node.addEventListener('connected', (e) => { p.source = e.data; });
+    node.addEventListener('connected', (e) => { p.source = e.data.profiles.some(n => n.includes('hand')) ? null : e.data; /* controllers only: a tracked hand points at nothing and presses nothing */ });
     node.addEventListener('disconnected', () => { p.source = null; if (p.over) p.over.onHover?.(false, p); p.over = p.down = null; });
-    node.addEventListener('selectstart', () => { unlock(); this.#cast(p); this.#press(p); });
+    node.addEventListener('selectstart', () => { if (!p.source) return; unlock(); this.#cast(p); this.#press(p); });
     node.addEventListener('selectend', () => this.#release(p));
     return p;
   }
