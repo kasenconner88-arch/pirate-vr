@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DASH_INPUT, RARITY, STATS, BUFFS, ITEMS, QUESTS, ENEMIES, SHOPS } from './data.js';
+import { RARITY, STATS, BUFFS, ITEMS, QUESTS, ENEMIES, SHOPS } from './data.js';
 import { required } from './progress.js';
 import { PUNCH } from './melee.js';
 import { pulse } from './input.js';
@@ -102,7 +102,7 @@ export class Menu extends Sheet {
   }
   ally() { this.#head('Allies'); this.icon('ally', 470, 260, 260, '#e9e9f2'); this.text('No allies yet', 600, 620, 54, { a: 'center' }); this.wrap('Allies are other players. They arrive when the game can be played online.', 170, 700, 38, 860, { c: '#d7d6e2' }); }
   settings() {
-    const { p, w } = this, s = p.s.settings; this.#head('Settings'); [['music', 'Music', LEVELS], ['sounds', 'Sounds', LEVELS], ['turn', 'Turn step', TURN.map(t => `${t}°`)], ['punch', 'Punch strength', PUNCH.map(x => x[0])], ['dash', 'Right stick dash', DASH_INPUT]].forEach(([k, label, opts], i) => { const y = 150 + i * 142; this.box(56, y, 1088, 122, DARK); this.text(label, 92, y + 76, 44, { w: 330 }); opts.forEach((o, n) => this.button(`${k}:${n}`, 440 + n * 174, y + 20, 160, 82, o, s[k] === n ? GREEN : ['#5b5969', '#3a3846'], () => { s[k] = n; this.volume(); p.save(); }, { size: 32 })); }); this.text(s.dash ? 'To turn, flick the right stick.' : 'To turn, hold the left grip and flick the right stick.', 600, 896, 26, { a: 'center', c: '#d7d6e2' }); this.text('Guitar samples: tonejs-instruments by N. Brosowsky, CC BY 3.0', 600, 954, 24, { a: 'center', c: '#b9b8c4' });
+    const { p, w } = this, s = p.s.settings; this.#head('Settings'); [['music', 'Music', LEVELS], ['sounds', 'Sounds', LEVELS], ['turn', 'Turn step', TURN.map(t => `${t}°`)], ['punch', 'Punch strength', PUNCH.map(x => x[0])]].forEach(([k, label, opts], i) => { const y = 170 + i * 170; this.box(56, y, 1088, 122, DARK); this.text(label, 92, y + 76, 44, { w: 330 }); opts.forEach((o, n) => this.button(`${k}:${n}`, 440 + n * 174, y + 20, 160, 82, o, s[k] === n ? GREEN : ['#5b5969', '#3a3846'], () => { s[k] = n; this.volume(); p.save(); }, { size: 32 })); }); this.text('Punch strength is how fast a fist must move to count as a hit.', 600, 896, 26, { a: 'center', c: '#d7d6e2' }); this.text('Guitar samples: tonejs-instruments by N. Brosowsky, CC BY 3.0', 600, 954, 24, { a: 'center', c: '#b9b8c4' });
   }
   talk() {
     const { p, w } = this, q = w.quests.active; this.#head(this.npc.name, null); this.wrap(q ? 'One job at a time. Taking another drops the one you have.' : 'There is trouble on this island. Will you help?', 70, 196, 34, 1060, { c: '#ffe9c4' });

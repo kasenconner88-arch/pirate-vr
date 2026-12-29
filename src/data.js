@@ -39,9 +39,7 @@ export const QUESTS = {
 // Islands that open at a level; the player is told when they get there.
 export const UNLOCKS = { 10: 'Jungle' };
 export const SHOPS = { 'Sword Seller': ['cutlass', 'tidecape', 'pauldron'], 'Fruit Seller': ['rocket', 'ember', 'apple', 'berryjuice', 'tonic'] };
-/* The dash on the right stick. distance is in studs, stud turns them into metres. perk: multiply the energy cost (a fruit or race may halve it). safeZone: shorter dashes away from the bandit field.
-   deadzone: how far the stick must go, again: how far back it must come before the next dash. color: null = your skin tone. */
-export const DASH = { energy: 30, perk: 1, distance: 24, stud: .28, time: .22, cooldown: .35, safeZone: .8, deadzone: .75, again: .35, double: .35, color: null };
-export const DASH_INPUT = ['Flick', 'Click', 'Double flick'];
+/* The dash: click the right stick. distance is in studs, stud turns them into metres. perk: multiply the energy cost (a fruit or race may halve it). safeZone: shorter dashes away from the bandit field. color: null = your skin tone. */
+export const DASH = { energy: 30, perk: 1, distance: 24, stud: .28, time: .22, cooldown: .35, safeZone: .8, color: null };
 // Energy: seconds before it refills, then the share of your maximum per second. In the air it refills at half speed.
 export const ENERGY = { delay: 1.25, perSecond: .035, air: .5 };

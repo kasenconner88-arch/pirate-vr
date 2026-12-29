@@ -22,8 +22,8 @@ A WebXR game for Meta Quest. It is a static site with no build step: host the fo
 | | Quest | Computer |
 |---|---|---|
 | Walk / run | Left stick / press it | WASD / Shift |
-| Dash | Flick the right stick (30 energy) | |
-| Turn / look | Hold the left grip and flick the right stick | Drag |
+| Dash | Click the right stick (30 energy) | |
+| Turn / look | Right stick | Drag |
 | Jump | A | Space |
 | Draw or sheathe sword (buy one from the Sword Seller first) | Right grip | E |
 | Attack | Swing the sword, or punch with it sheathed | F |
@@ -32,7 +32,7 @@ A WebXR game for Meta Quest. It is a static site with no build step: host the fo
 | Health, energy, Exp, quest | Left side of your view | Left side of the screen |
 | Buttons on the boards | Point and pull the trigger | Click |
 
-The settings can move the dash to a stick click or a double flick; the right stick then turns by itself. Fruit moves with a star unlock by beating enemies with that fruit equipped.
+Fruit moves with a star unlock by beating enemies with that fruit equipped.
 
 The menu font is Merriweather (SIL Open Font License 1.1).
 

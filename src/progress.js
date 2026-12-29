@@ -6,12 +6,12 @@ export const POINTS = 3, SLOTS = { melee: 'melee', sword: 'sword', accessory: 'a
 export const required = (level) => { const n = level - 1; return round(25 + 15 * n + 3.2 * n * n); };
 /** Mastery exp needed to leave a mastery level: about 20 bandits to reach 20, 90 to reach 50, 180 to reach 75. */
 export const masteryNeed = (level) => 6 + .6 * level;
-const fresh = () => ({ v: 3, level: 1, exp: 0, cash: 0, points: 0, stats: { melee: 0, defense: 0, sword: 0 }, items: { combat: 1 }, mastery: {}, equipped: { melee: 'combat', sword: null, accessory: null }, quest: null, boostUntil: 0, settings: { music: 2, sounds: 3, turn: 1, punch: 1, dash: 0 } });
+const fresh = () => ({ v: 3, level: 1, exp: 0, cash: 0, points: 0, stats: { melee: 0, defense: 0, sword: 0 }, items: { combat: 1 }, mastery: {}, equipped: { melee: 'combat', sword: null, accessory: null }, quest: null, boostUntil: 0, settings: { music: 2, sounds: 3, turn: 1, punch: 1 } });
 const whole = (v, d = 0, top = 1e15) => Number.isFinite(v) ? min(top, max(0, floor(v))) : d;
 /** Turns anything read from storage into a valid state, so a damaged or older save never breaks the game. */
 export function clean(raw) {
   const s = fresh(), r = raw && typeof raw === 'object' ? raw : {}; s.level = max(1, whole(r.level, 1, 4000)); s.exp = min(required(s.level) - 1, whole(r.exp)); s.cash = whole(r.cash); s.points = whole(r.points); s.boostUntil = whole(r.boostUntil);
-  for (const k in STATS) s.stats[k] = whole(r.stats?.[k]); s.stats.melee += whole(r.stats?.fruit); /* Fruit was a stat of its own once */ for (const k in s.settings) s.settings[k] = whole(r.settings?.[k], s.settings[k], k === 'dash' ? 2 : 3);
+  for (const k in STATS) s.stats[k] = whole(r.stats?.[k]); s.stats.melee += whole(r.stats?.fruit); /* Fruit was a stat of its own once */ for (const k in s.settings) s.settings[k] = whole(r.settings?.[k], s.settings[k], 3);
   for (const id in ITEMS) { const n = whole(r.items?.[id], 0, ITEMS[id].kind === 'item' ? 9999 : 1); if (n) s.items[id] = n; if (ITEMS[id].kind === 'melee' && r.mastery?.[id]) s.mastery[id] = whole(r.mastery[id]); }
   if (r.v !== 3) { delete s.items.cutlass; for (const [id, paid] of [['saltsteel', 1200], ['nightwave', 6000]]) if (r.items?.[id]) s.cash += paid; } // the cutlass is sold now, and swords that left the game are paid back
   for (const k in SLOTS) { const id = r.equipped?.[k]; if (id === null && k !== 'melee') s.equipped[k] = null; else if (typeof id === 'string' && Object.hasOwn(ITEMS, id) && ITEMS[id].kind === k && s.items[id]) s.equipped[k] = id; }
