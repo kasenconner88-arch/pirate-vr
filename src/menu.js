@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import { RARITY, STATS, BUFFS, ITEMS, QUESTS, ENEMIES, SHOPS } from './data.js';
+import { DASH_INPUT, RARITY, STATS, BUFFS, ITEMS, QUESTS, ENEMIES, SHOPS } from './data.js';
 import { required } from './progress.js';
 import { PUNCH } from './melee.js';
 import { pulse } from './input.js';
 import { sfx, setVolume } from './audio.js';
-// The pop-up menu, the wrist display and the pop-up messages. All of it is drawn on canvases that hang in the world, so a pointer, a fingertip or a mouse can press it.
+// The pop-up menu, the panels always in view and the pop-up messages. All of it is drawn on canvases that hang in the world, so a pointer, a fingertip or a mouse can press it.
 const { min, max, floor, ceil, PI, sin, cos } = Math, F = 'Merriweather, Georgia, serif', INK = '#0b0a10', num = (n) => Math.round(n).toLocaleString('en-US'), short = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e5 ? `${(n / 1e3).toFixed(0)}k` : num(n);
 const RED = ['#e4504c', '#a11f2a'], GOLD = ['#f7c04a', '#cf7d22'], BLUE = ['#58c4f0', '#2b6fc0'], VIOLET = ['#cdbcf2', '#8c7ac4'], DARK = ['#3b3a48', '#23222d'], GREEN = ['#62cf6c', '#2c8646'], TEAL = ['#4fd0e0', '#2167b4'];
 export const VOLUME = [0, .16, .38, .7], SOUND = [0, .3, .5, .75], TURN = [15, 30, 45, 60], LEVELS = ['Off', 'Low', 'Medium', 'High'];
+const PLAIN = '"Barlow Semi Condensed", sans-serif';
 let tile; const diamonds = () => { if (tile) return tile; const c = document.createElement('canvas'); c.width = c.height = 44; const g = c.getContext('2d'); g.fillStyle = 'rgba(255,255,255,.075)'; g.beginPath(); g.moveTo(22, 0); g.lineTo(44, 22); g.lineTo(22, 44); g.lineTo(0, 22); g.fill(); g.fillStyle = 'rgba(255,255,255,.2)'; for (const [x, y] of [[0, 0], [44, 0], [0, 44], [44, 44]]) { g.beginPath(); for (let i = 0; i < 8; i++) { const r = i % 2 ? 1.6 : 7; g.lineTo(x + sin(i * PI / 4) * r, y + cos(i * PI / 4) * r); } g.fill(); } return tile = c; };
 /** A canvas with the menu's look: fat black outlines, glossy colours, diamond pattern. */
 class Sheet {
@@ -33,9 +34,14 @@ class Sheet {
     if (name === 'head') { P('M10 40Q50 8 90 40L86 60Q50 36 14 60Z'); P('M84 50L98 74L86 72L80 88L74 58Z', c, 6); }
     if (name === 'back') { P('M30 12Q50 24 70 12L88 84Q74 94 62 84Q50 96 38 84Q26 94 12 84Z'); } if (name === 'torso') { P('M12 62Q14 18 52 16Q86 18 90 62Q50 40 12 62Z'); P('M18 78Q50 54 84 78L80 90Q50 70 22 90Z'); }
     if (name === 'apple') { P('M50 32q14-12 28-2q14 14 2 40q-12 24-30 16q-18 8-30-16q-12-26 2-40q14-10 28 2z'); L('M50 30q0-12 8-18', '#6b4a2c', 6); } if (name === 'berryjuice' || name === 'tonic') { P('M40 10h20v20q20 10 20 32v18q0 10-10 10h-40q-10 0-10-10v-18q0-22 20-32z', '#dfe9f5'); P('M27 58h46v20q0 6-6 6h-34q-6 0-6-6z', c, 0); } if (name === 'cloth') P('M14 26l60-12l14 56l-58 18z');
+    if (name === 'rocket') { P('M22 78L78 78L82 92L18 92Z', '#7b7f88', 4); P('M24 48L6 80L26 70ZM76 48L94 80L74 70Z', '#6c7079', 4); P('M24 34Q50 22 78 34L76 80Q50 86 26 80Z', '#9a9ea8', 5); P('M46 28Q44 16 50 10Q60 4 72 10Q66 24 52 22L54 30Z', '#45c832', 4); P('M38 50Q46 48 46 58Q38 60 38 50ZM66 46Q58 46 58 56Q66 56 66 46ZM47 64Q53 60 58 64Q54 74 52 72Q48 72 47 64Z', '#fff', 0); }
+    if (name === 'ember') { P('M50 30Q88 34 82 66Q76 92 50 92Q24 92 18 66Q12 34 50 30Z', '#e2562a', 6); P('M50 86Q28 82 34 62Q38 52 46 44Q46 56 54 56Q58 50 56 42Q72 58 66 72Q62 84 50 86Z', '#ffc23d', 0); P('M48 30Q44 18 52 10L58 14Q54 22 56 30ZM56 16Q66 4 80 10Q74 24 58 20Z', '#45c832', 4); }
+    if (name === 'star') P('M50 4L63 37L98 39L71 61L80 95L50 76L20 95L29 61L2 39L37 37Z', '#ffc93a', 5);
     g.restore();
   }
-  item(id, x, y, s) { const d = ITEMS[id]; this.icon(d.kind === 'accessory' ? d.wear : d.kind === 'item' ? id : d.kind, x, y, s, d.color); }
+  /** Plain bold text with a hard drop shadow, as in the fruit list. */
+  plain(s, x, y, size, { a = 'left', c = '#fff', w = 1e4 } = {}) { const g = this.g; g.font = `700 ${size}px ${PLAIN}`; g.textAlign = a; g.fillStyle = '#000'; g.fillText(s, x, y + size * .07, w); g.lineWidth = size * .06; g.strokeStyle = '#000'; g.strokeText(s, x, y, w); g.fillStyle = c; g.fillText(s, x, y, w); }
+  item(id, x, y, s) { const d = ITEMS[id]; this.icon(d.icon ? d.icon : d.kind === 'accessory' ? d.wear : d.kind === 'item' ? id : d.kind, x, y, s, d.color); }
   done() { this.tex.needsUpdate = true; }
   at(uv) { const x = uv.x * this.W, y = (1 - uv.y) * this.H; return this.hot.findLast(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h) || null; }
   dispose() { this.mesh.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.tex.dispose(); }
@@ -48,12 +54,12 @@ function playerCard(o, w, open) {
   o.box(X, 518, 548, 96, ['#6a5139', '#3a2c22']); o.coin(X + 56, 566, 38); o.text(`$${num(s.cash)}`, X + 116, 584, 48, { c: '#ffd9a0', w: 410 }); o.box(X + 572, 518, 548, 96, ['#454b60', '#262a38']); o.text(`Stat points: ${num(s.points)}`, X + 846, 584, 44, { a: 'center', c: s.points ? '#9df5a4' : '#b9d4ff', w: 500 });
   [['stats', 'Stats', RED, 'stats'], ['inv', 'Inv.', BLUE, 'inv'], ['ally', 'Ally', GOLD, 'ally'], ['settings', 'Settings', VIOLET, 'gear']].forEach(([id, label, col, ic], i) => { const x = X + i * 286; o.button(id, x, 640, 262, 190, '', col, () => open(id), { r: 30 }); o.icon(ic, x + 63, 650, 136); o.text(label, x + 131, 838, 52, { a: 'center' }); });
 }
-const TABS = [['item', 'Items'], ['melee', 'Melee'], ['sword', 'Swords'], ['accessory', 'Accessories']];
+const TABS = [['item', 'Items'], ['melee', 'Fruits'], ['sword', 'Swords'], ['accessory', 'Accessories']];
 export class Menu extends Sheet {
   constructor(world) { super(1200, 1000, .9); this.w = world; this.p = world.progress; this.open = false; this.tab = 'sword'; this.pick = null; this.scroll = 0; this.amount = 1; this.mesh.visible = false; world.rig.add(this.mesh); this.target = { mesh: this.mesh, onClick: (p) => this.click(p) }; this.stop = this.p.on((e) => { if (e === 'change' && this.open) this.draw(); }); this.volume(); }
   volume() { const s = this.p.s.settings; setVolume(VOLUME[s.music], SOUND[s.sounds]); }
   /** page: 'home' | 'stats' | 'inv' | 'ally' | 'settings' | 'talk' | 'shop'. npc: who you are talking to. */
-  show(page = 'home', npc = null) { const was = this.open; this.page = page; this.npc = npc; this.open = this.mesh.visible = true; this.note = ''; this.scroll = 0; if (!was) this.place(); this.draw(); sfx.press(); }
+  show(page = 'home', npc = null) { const was = this.open; this.page = page; this.npc = npc; this.open = this.mesh.visible = true; this.note = ''; this.scroll = 0; if (npc) this.pick = null; if (!was) this.place(); this.draw(); sfx.press(); }
   hide() { this.open = this.mesh.visible = false; this.over = null; }
   toggle() { this.open ? (this.hide(), sfx.press()) : this.show(); }
   place() { // in front of your face, and it walks along with you
@@ -83,7 +89,7 @@ export class Menu extends Sheet {
   /** Lines that describe an item exactly, with your own stats and buffs counted in. */
   facts(id) {
     const d = ITEMS[id], p = this.p, dmg = (k, b) => Math.round(p.damage(k, b)); if (d.kind === 'sword') return [`Damage per cut: ${dmg('sword', d.damage)}`]; if (d.kind === 'accessory') return Object.entries(d.buffs).map(([k, v]) => `+${v}${BUFFS[k][1]} ${BUFFS[k][0]}`);
-    if (d.kind === 'melee') return [`Punch damage: ${dmg('melee', d.fist)}`, ...d.abilities.flatMap((a, i) => [`${KEYS[i]}  ${a.name}`, `   ${a.hits ? `${a.hits} x ` : ''}${dmg('melee', d.fist * a.power)} dmg, ${a.energy} energy, ${+p.cooldown(a.cooldown).toFixed(1)} s`])]; const u = d.use; return [`You have ${num(p.has(id))}`, u?.hp ? `Restores ${u.hp} health` : u?.energy ? `Restores ${u.energy} energy` : u?.boost ? `Doubles Exp for ${u.boost / 60} minutes` : 'Keep it for later'];
+    const have = p.mastery(id); if (d.kind === 'melee') return [`Punch damage: ${dmg('melee', d.fist)}   Mastery ${have}`, ...d.abilities.flatMap((a, i) => [`${KEYS[i]}  ${a.name}${a.mastery > have ? ` (mastery ${a.mastery})` : ''}`, `   ${a.power ? `${a.hits ? `${a.hits} x ` : ''}${dmg('melee', d.fist * a.power)} dmg` : 'Flight'}, ${a.energy} energy, ${+p.cooldown(a.cooldown).toFixed(1)} s`])]; const u = d.use; return [`You have ${num(p.has(id))}`, u?.hp ? `Restores ${u.hp} health` : u?.energy ? `Restores ${u.energy} energy` : u?.boost ? `Doubles Exp for ${u.boost / 60} minutes` : 'Keep it for later'];
   }
   #card(id, action) { // the panel on the right
     this.box(752, 236, 392, 690, ['#4a4759', '#292733']); if (!id) { this.wrap('Pick something on the left to see what it does.', 780, 330, 32, 340, { c: '#d7d6e2' }); return; } const d = ITEMS[id]; this.item(id, 878, 252, 140); this.text(d.name, 948, 436, 40, { a: 'center', w: 360 }); this.text(d.rarity, 948, 476, 30, { a: 'center', c: RARITY[d.rarity] }); let y = this.wrap(d.text, 776, 520, 25, 344, { c: '#d7d6e2' }) + 8; for (const f of this.facts(id)) { this.text(f, 776, y, 27, { w: 348, c: f[0] === '+' ? '#9df5a4' : '#fff' }); y += 37; } action?.(d);
@@ -96,17 +102,29 @@ export class Menu extends Sheet {
   }
   ally() { this.#head('Allies'); this.icon('ally', 470, 260, 260, '#e9e9f2'); this.text('No allies yet', 600, 620, 54, { a: 'center' }); this.wrap('Allies are other players. They arrive when the game can be played online.', 170, 700, 38, 860, { c: '#d7d6e2' }); }
   settings() {
-    const { p, w } = this, s = p.s.settings; this.#head('Settings'); [['music', 'Music', LEVELS], ['sounds', 'Sounds', LEVELS], ['turn', 'Turn step', TURN.map(t => `${t}°`)], ['punch', 'Punch strength', PUNCH.map(x => x[0])]].forEach(([k, label, opts], i) => { const y = 180 + i * 180; this.box(56, y, 1088, 150, DARK); this.text(label, 92, y + 92, 44, { w: 330 }); opts.forEach((o, n) => this.button(`${k}:${n}`, 440 + n * 174, y + 34, 160, 82, o, s[k] === n ? GREEN : ['#5b5969', '#3a3846'], () => { s[k] = n; this.volume(); p.save(); }, { size: 32 })); }); this.text('Punch strength is how fast a fist must move to count as a hit.', 600, 912, 28, { a: 'center', c: '#d7d6e2' }); this.text('Guitar samples: tonejs-instruments by N. Brosowsky, CC BY 3.0', 600, 954, 24, { a: 'center', c: '#b9b8c4' });
+    const { p, w } = this, s = p.s.settings; this.#head('Settings'); [['music', 'Music', LEVELS], ['sounds', 'Sounds', LEVELS], ['turn', 'Turn step', TURN.map(t => `${t}°`)], ['punch', 'Punch strength', PUNCH.map(x => x[0])], ['dash', 'Right stick dash', DASH_INPUT]].forEach(([k, label, opts], i) => { const y = 150 + i * 142; this.box(56, y, 1088, 122, DARK); this.text(label, 92, y + 76, 44, { w: 330 }); opts.forEach((o, n) => this.button(`${k}:${n}`, 440 + n * 174, y + 20, 160, 82, o, s[k] === n ? GREEN : ['#5b5969', '#3a3846'], () => { s[k] = n; this.volume(); p.save(); }, { size: 32 })); }); this.text(s.dash ? 'To turn, flick the right stick.' : 'To turn, hold the left grip and flick the right stick.', 600, 896, 26, { a: 'center', c: '#d7d6e2' }); this.text('Guitar samples: tonejs-instruments by N. Brosowsky, CC BY 3.0', 600, 954, 24, { a: 'center', c: '#b9b8c4' });
   }
   talk() {
     const { p, w } = this, q = w.quests.active; this.#head(this.npc.name, null); this.wrap(q ? 'One job at a time. Taking another drops the one you have.' : 'There is trouble on this island. Will you help?', 70, 196, 34, 1060, { c: '#ffe9c4' });
     Object.entries(QUESTS).filter(([, d]) => d.giver === this.npc.name).forEach(([id, d], i) => { const y = 260 + i * 230, on = q?.id === id, low = p.s.level < d.level; this.box(56, y, 1088, 204, on ? ['#3f7f52', '#24472f'] : DARK); this.text(d.name, 90, y + 62, 46, { w: 700 }); this.text(on ? `${q.done}/${d.count} ${ENEMIES[d.enemy].name}s defeated` : `Defeat ${d.count} ${ENEMIES[d.enemy].name}s`, 90, y + 114, 34, { w: 700 }); this.text(`${num(d.exp)} Exp   $${num(d.cash)}${d.level > 1 ? `   from level ${d.level}` : ''}`, 90, y + 164, 32, { c: low ? '#ff9a90' : '#ffd9a0', w: 700 }); this.button(on ? 'cancel' : `accept:${id}`, 850, y + 56, 264, 92, on ? 'Cancel' : 'Accept', on ? RED : low ? ['#6b6a76', '#45444f'] : GREEN, () => { if (on) w.quests.cancel(); else { const no = w.quests.accept(id); if (no) sfx.no(); this.note = no || 'Good luck out there!'; } }); });
   }
-  shop() { const { p } = this; this.#head(this.npc.name, null); this.coin(92, 180, 32); this.text(`$${num(p.s.cash)}`, 142, 196, 46, { c: '#ffd9a0' }); const ids = SHOPS[this.npc.name]; if (!ids.includes(this.pick)) this.pick = ids[0]; this.#grid(ids, (id, x, y) => this.text(ITEMS[id].kind !== 'item' && p.has(id) ? 'Owned' : `$${num(ITEMS[id].price)}`, x + 75, y + 146, 27, { a: 'center', c: '#ffd9a0', w: 140 })); this.#card(this.pick, (d) => { const own = d.kind !== 'item' && p.has(this.pick), low = p.s.level < (d.level || 1); this.button('buy', 782, 838, 332, 72, own ? 'Owned' : low ? `Level ${d.level}` : `Buy $${num(d.price)}`, GREEN, () => { this.note = p.buy(this.pick) || `${d.name} is yours. Find it in your inventory.`; if (!this.note.includes('yours')) sfx.no(); else sfx.coin(); }, { off: own || low || p.s.cash < d.price, size: 36 }); }); }
+  shop() { const { p } = this; if (SHOPS[this.npc.name].some(id => ITEMS[id].kind === 'melee')) { this.#stall(); return; } this.#head(this.npc.name, null); this.coin(92, 180, 32); this.text(`$${num(p.s.cash)}`, 142, 196, 46, { c: '#ffd9a0' }); const ids = SHOPS[this.npc.name]; if (!ids.includes(this.pick)) this.pick = ids[0]; this.#grid(ids, (id, x, y) => this.text(ITEMS[id].kind !== 'item' && p.has(id) ? 'Owned' : `$${num(ITEMS[id].price)}`, x + 75, y + 146, 27, { a: 'center', c: '#ffd9a0', w: 140 })); this.#card(this.pick, (d) => { const own = d.kind !== 'item' && p.has(this.pick), low = p.s.level < (d.level || 1); this.button('buy', 782, 838, 332, 72, own ? 'Owned' : low ? `Level ${d.level}` : `Buy $${num(d.price)}`, GREEN, () => { this.note = p.buy(this.pick) || `${d.name} is yours. Find it in your inventory.`; if (!this.note.includes('yours')) sfx.no(); else sfx.coin(); }, { off: own || low || p.s.cash < d.price, size: 36 }); }); }
+  /** The fruit list: click a row, then again to buy. */
+  #stall() {
+    const { p } = this, g = this.g, Y = '#ffd21f', ids = SHOPS[this.npc.name], H = 158, line = (x, y, w, h) => { g.strokeStyle = Y; g.lineWidth = 5; g.strokeRect(x, y, w, h); }; g.fillStyle = '#242424'; g.fillRect(20, 20, 1160, 960); g.fillStyle = '#000'; g.fillRect(20, 20, 1160, 92); g.fillRect(20, 912, 1160, 68);
+    this.plain('Fruits', 46, 86, 62); this.plain(`$${num(p.s.cash)}`, 960, 82, 46, { a: 'right', c: '#2bff2b', w: 380 }); g.fillStyle = Y; g.fillRect(1000, 34, 164, 64); g.fillStyle = '#ffee58'; g.fillRect(1000, 34, 164, 30); this.text('Back', 1082, 80, 36, { a: 'center' }); if (this.over === 'close') { g.strokeStyle = '#fff'; g.lineWidth = 6; g.strokeRect(1000, 34, 164, 64); } this.hot.push({ id: 'close', x: 990, y: 24, w: 184, h: 84, fn: () => this.hide() });
+    ids.forEach((id, i) => {
+      const d = ITEMS[id], y = 118 + i * H, own = d.kind !== 'item' && p.has(id), q = g.createLinearGradient(20, 0, 1130, 0), on = this.pick === id; q.addColorStop(0, on ? '#b09a2c' : '#8a7a38'); q.addColorStop(.6, on ? '#8f8a74' : '#74716a'); g.fillStyle = q; g.fillRect(23, y, 1110, H - 8); line(23, y, 1110, H - 8); if (this.over === `buy:${id}`) { g.fillStyle = 'rgba(255,255,255,.12)'; g.fillRect(23, y, 1110, H - 8); }
+      g.fillStyle = '#5b5b5d'; g.strokeStyle = '#b9b9bb'; g.lineWidth = 5; g.beginPath(); g.roundRect(42, y + 12, 126, 126, 10); g.fill(); g.stroke(); this.item(id, 53, y + 23, 104); this.plain(d.name, 194, y + 66, 62, { w: 560 });
+      if (own) { g.fillStyle = '#000'; g.beginPath(); g.ellipse(268, y + 104, 92, 24, -.03, 0, 7); g.fill(); this.plain('(Owned)', 268, y + 116, 38, { a: 'center', c: '#ff2e2e' }); } else this.plain(`$${num(d.price)}`, 194, y + 120, 46, { c: '#2bff2b' });
+      d.abilities?.forEach((a, k) => { const by = y + 10 + k * 33; g.fillStyle = 'rgba(190,190,190,.35)'; g.fillRect(970, by, 130, 27); g.fillStyle = '#2d2d2f'; g.beginPath(); g.roundRect(934, by, 29, 27, 5); g.fill(); this.plain(KEYS[k], 948, by + 22, 23, { a: 'center' }); this.icon('star', 984, by + 2, 23); this.plain(`${a.mastery || 1}`, 1058, by + 22, 24, { a: 'center' }); });
+      if (d.kind === 'item') this.plain(this.facts(id)[1], 1104, y + 88, 32, { a: 'right', c: '#ececec', w: 440 });
+      this.hot.push({ id: `buy:${id}`, x: 23, y, w: 1110, h: H - 8, fn: () => { if (own) { this.note = `You already own ${d.name}. Equip it in your inventory.`; sfx.no(); } else if (this.pick !== id) { this.pick = id; this.note = `Press again to buy ${d.name} for $${num(d.price)}.`; } else { const no = p.buy(id); if (no) sfx.no(); else { sfx.coin(); this.pick = null; } this.note = no || `${d.name} is yours. Find it in your inventory.`; } } });
+    }); line(20, 20, 1160, 960); line(20, 112, 1160, 0); line(20, 912, 1160, 0); this.plain(this.note || 'Purchased fruits go to the Fruits tab of your inventory.', 44, 960, 38, { w: 1110 });
+  }
   dispose() { this.stop(); super.dispose(); }
 }
 export const KEYS = ['Z', 'X', 'C', 'V'];
-const PLAIN = '"Barlow Semi Condensed", sans-serif';
 /** What is always in view: your card at the top left, the quest at the middle left, the ability slots at the lower right, and short messages. */
 export class Hud {
   constructor(world) {
@@ -119,15 +137,15 @@ export class Hud {
   say(text, color = '#fff') { if (this.queue.at(-1)?.[0] !== text) this.queue.push([text, color]); if (this.queue.length > 5) this.queue.splice(1, 1); }
   #place() { // in a headset well inside the view, on a screen along its edges
     const { renderer, camera, menu, quests } = this.w, xr = renderer.xr.isPresenting, on = !menu.open, h = Math.tan(camera.fov * PI / 360), w = h * camera.aspect, k = min(1.35, w * .9 / .36), set = (o, x, y, s, X, Y) => { const m = o.mesh, H = m.geometry.parameters; xr ? (m.position.set(x, y, -1), m.scale.setScalar(o === this.said ? 1 : 1.3), m.rotation.set(Math.atan2(y, Math.hypot(x, 1)), Math.atan2(-x, 1), 0, 'YXZ')) : (m.position.set(X * (w - H.width * s / 2 - .02), Y === 0 ? 0 : Y * (h - H.height * s / 2 - .02), -1), m.scale.setScalar(s), m.rotation.set(0, 0, 0)); };
-    set(this.card, -.42, .27, k, -1, 1); set(this.quest, -.42, -.03, k, -1, 0); set(this.slots, .27, -.3, k, 1, -1); set(this.said, .15, .17, min(1, w * 1.8 / .62), 0, 0); if (!xr) this.said.mesh.position.y = h * .3; this.card.mesh.visible = this.slots.mesh.visible = on; this.quest.mesh.visible = on && !!quests.active;
+    set(this.card, -.27, .22, k, -1, 1); set(this.quest, -.27, -.05, k, -1, 0); set(this.slots, .25, -.27, k, 1, -1); set(this.said, .3, .2, min(1, w * 1.8 / .62), 0, 0); if (!xr) this.said.mesh.position.y = h * .3; this.card.mesh.visible = this.slots.mesh.visible = on; this.quest.mesh.visible = on && !!quests.active;
   }
   /** Redraws a panel only when what it shows has changed, and at most four times a second for the big one. */
   #fresh(o, dt, every, key, draw) { o.age = (o.age ?? 9) + dt; if (!o.mesh.visible || o.key === key || o.age < every) return; o.key = key; o.age = 0; o.clear(); draw(); o.done(); }
   update(dt) {
-    this.#place(); const { progress: p, combat: c, quests, melee, pointers, slot } = this.w, s = p.s, q = quests.active, list = melee.style.abilities, left = list.map(a => ceil(melee.left(a)));
+    this.#place(); const { progress: p, combat: c, quests, melee, pointers, slot } = this.w, s = p.s, have = p.mastery(s.equipped.melee), q = quests.active, list = melee.style.abilities, left = list.map(a => ceil(melee.left(a)));
     const over = [...pointers.xr, pointers.mouse].find(x => x.over === this.card.target && x.uv); this.card.over = over ? this.card.at(over.uv)?.id : null;
     this.#fresh(this.card, dt, .25, [s.level, s.exp, s.cash, s.points, ceil(c.hp), p.maxHp, ceil(c.energy / 4), p.maxEnergy, p.boosted, this.card.over].join(), () => playerCard(this.card, this.w, (id) => this.w.menu.show(id)));
-    if (q) this.#fresh(this.quest, dt, 0, [q.id, q.done, this.folded].join(), () => this.#quest(q)); this.#fresh(this.slots, dt, .05, [left, slot, melee.style.name, list.map(a => c.energy >= a.energy)].join(), () => this.#slots(list, left, slot, c));
+    if (q) this.#fresh(this.quest, dt, 0, [q.id, q.done, this.folded].join(), () => this.#quest(q)); this.#fresh(this.slots, dt, .05, [left, slot, melee.style.name, have, list.map(a => c.energy >= a.energy)].join(), () => this.#slots(list, left, slot, c, have));
     const o = this.said, m = o.mesh; if (this.queue.length) { if (!m.visible) { const [t, col] = this.queue[0]; o.clear(); o.text(t, 550, 98, 60, { a: 'center', c: col, w: 1060 }); o.done(); m.visible = true; this.life = 0; } this.life += dt; m.material.opacity = min(1, this.life * 6, max(0, (2.3 - this.life) * 3)); if (this.life > 2.3 / (1 + .4 * (this.queue.length - 1))) { this.queue.shift(); m.visible = false; } }
   }
   #quest(q) {
@@ -135,10 +153,10 @@ export class Hud {
     g.font = `700 34px ${PLAIN}`; g.textAlign = 'left'; g.lineJoin = 'round'; g.lineWidth = 10; g.strokeStyle = '#000'; g.strokeText('QUEST', 16, 35); g.fillStyle = '#fff'; g.fillText('QUEST', 16, 35); g.textAlign = 'center'; g.fillText(this.folded ? '+' : '\u2013', 611, 35); o.hot.push({ id: 'fold', x: 540, y: 0, w: 120, h: 60 });
     if (!this.folded) { put(`Defeat ${q.count} ${ENEMIES[q.enemy].name}s (${q.done}/${q.count})`, 96); put('Reward:', 144); put(`$${num(q.cash)}`, 192); put(`${num(q.exp)} EXP`, 240); }
   }
-  #slots(list, left, slot, c) {
+  #slots(list, left, slot, c, have) {
     const o = this.slots, g = o.g; o.text(list[slot].name, 240, 40, 30, { a: 'center', w: 440 });
-    list.forEach((a, i) => { const x = 8 + (i % 2) * 236, y = 64 + floor(i / 2) * 106, on = i === slot, ok = !left[i] && c.energy >= a.energy; g.fillStyle = on ? 'rgba(126,124,150,.8)' : 'rgba(58,56,72,.7)'; g.beginPath(); g.roundRect(x, y, 228, 90, 14); g.fill(); g.strokeStyle = on ? 'rgba(255,255,255,.9)' : 'rgba(140,138,156,.75)'; g.lineWidth = 7; g.beginPath(); g.roundRect(x + 4, y + 4, 220, 82, 11); g.stroke(); if (left[i]) { g.fillStyle = 'rgba(8,8,14,.45)'; g.fillRect(x + 8, y + 8, 212 * min(1, left[i] / a.cooldown), 74); }
-      const q = g.createLinearGradient(0, y + 30, 0, y + 62); q.addColorStop(.5, ok ? '#fff' : '#a5a4b0'); q.addColorStop(.52, ok ? '#c9c8d2' : '#86858f'); o.text(left[i] ? `${left[i]}` : KEYS[i], x + 114, y + 60, 40, { a: 'center', c: q, line: .3 }); });
+    list.forEach((a, i) => { const x = 8 + (i % 2) * 236, y = 64 + floor(i / 2) * 106, on = i === slot, shut = a.mastery > have, ok = !shut && !left[i] && c.energy >= a.energy; g.fillStyle = on ? 'rgba(126,124,150,.8)' : 'rgba(58,56,72,.7)'; g.beginPath(); g.roundRect(x, y, 228, 90, 14); g.fill(); g.strokeStyle = on ? 'rgba(255,255,255,.9)' : 'rgba(140,138,156,.75)'; g.lineWidth = 7; g.beginPath(); g.roundRect(x + 4, y + 4, 220, 82, 11); g.stroke(); if (left[i]) { g.fillStyle = 'rgba(8,8,14,.45)'; g.fillRect(x + 8, y + 8, 212 * min(1, left[i] / a.cooldown), 74); }
+      const q = g.createLinearGradient(0, y + 30, 0, y + 62); q.addColorStop(.5, ok ? '#fff' : '#a5a4b0'); q.addColorStop(.52, ok ? '#c9c8d2' : '#86858f'); if (shut) { o.icon('star', x + 132, y + 28, 32); o.text(`${a.mastery}`, x + 172, y + 57, 30, { c: '#cfced8' }); } o.text(left[i] ? `${left[i]}` : KEYS[i], x + (shut ? 70 : 114), y + 60, 40, { a: 'center', c: q, line: .3 }); });
   }
   dispose() { for (const o of [this.card, this.quest, this.slots, this.said]) o.dispose(); }
 }

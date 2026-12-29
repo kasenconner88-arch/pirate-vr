@@ -42,6 +42,8 @@ export const sfx = {
   hit() { if (!ready()) return; const t = ac.currentTime; noise(t, .002, .34, .09, 'highpass', 3200, 1500); tone('triangle', 210, 70, t, .003, .4, .12); [1870, 2790].forEach(h => tone('sine', h, h * .99, t, .002, .05, .3)); },
   punch() { if (!ready()) return; const t = ac.currentTime; tone('sine', 170, 55, t, .003, .55, .12); noise(t, .002, .3, .06, 'lowpass', 2600, 500); },
   cast(shape, fire) { if (!ready()) return; const t = ac.currentTime; noise(t, .04, .3, shape === 'slam' ? .7 : .35, 'bandpass', fire ? 500 : 900, fire ? 2600 : 3800, .7); if (shape === 'slam') tone('sine', 120, 32, t + .15, .004, .8, .5); if (fire) noise(t, .08, .2, .6, 'lowpass', 1600, 200); else tone('triangle', 330, 660, t, .01, .14, .2); },
+  boom(k = 1) { if (!ready()) return; const t = ac.currentTime; tone('sine', 120, 30, t, .004, .8 * k, .55); noise(t, .004, .55 * k, .5, 'lowpass', 1900, 110); },
+  dash() { if (!ready()) return; noise(ac.currentTime, .05, .26, .28, 'bandpass', 700, 3600, .9); },
   no() { if (!ready()) return; tone('triangle', 180, 130, ac.currentTime, .004, .16, .12); },
   coin() { if (!ready()) return; const t = ac.currentTime; [1318, 1976].forEach((h, i) => tone('triangle', h, h, t + i * .07, .003, .13, .2)); },
   level() { if (!ready()) return; const t = ac.currentTime; [523.3, 659.3, 784, 1046.5].forEach((h, i) => tone('triangle', h, h, t + i * .09, .006, .22, .5)); },

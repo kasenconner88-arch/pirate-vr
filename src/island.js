@@ -33,6 +33,9 @@ export function collide(p, r = .28) {
   }
   return p;
 }
+const roofs = [];
+/** The house over a spot, or undefined. y0: ceiling, y1: ridge. */
+export const roofAt = (x, z) => roofs.find(f => { const dx = x - f.x, dz = z - f.z; return abs(dx) < f.R + 1 && abs(dz) < f.R + 1 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz; });
 export const canStand = (x, z, y) => { const g = ground(x, z, y); return g > SEA - .15 && g - y < .55; };
 
 // ---- merged scenery: everything that shares a material and a 48 m tile becomes one mesh ----
@@ -112,6 +115,7 @@ export function buildIsland() {
     }
     // roof with plastered gables
     const long = fw >= fd, a = long ? fd : fw, len = long ? fw : fd, rh = a * .48, r = long ? PI / 2 : 0, R = (u, v, k, q = 0, rx = 0, rz = 0) => L(0, 0, 0, r).multiply(at(u, v, k, q, rx, rz)), sl = hypot(a / 2 + .7, rh * (a / 2 + .7) / (a / 2)), an = Math.atan2(rh, a / 2);
+    roofs.push(obb(x, z, ry, fw / 2 + .6, fd / 2 + .6, { y0: y + h, y1: y + Y + rh }));
     B.add('plaster', gable(a, rh, len - .1), R(0, Y, 0), wall); for (const s of [-1, 1]) { box3('roof', sl, .2, len + 1.3, R(s * (a / 4 + .35), Y + rh / 2 - .7 * rh / a + .1, 0, 0, 0, -s * an), roof, .42); for (const e of [-1, 1]) { box3('solid', sl, .26, .12, R(s * (a / 4 + .35), Y + rh / 2 - .7 * rh / a - .02, e * (len / 2 + .62), 0, 0, -s * an), TIMBER); box3('solid', .14, rh * .72, .1, R(s * a * .17, Y + rh * .33, e * (len / 2 - .02), 0, 0, s * .5), TIMBER); } } box3('solid', .34, .26, len + 1.4, R(0, Y + rh + .12, 0), new THREE.Color(roof).multiplyScalar(.7)); for (const e of [-1, 1]) { box3('solid', .18, rh - .2, .12, R(0, Y + rh / 2 - .1, e * (len / 2 - .01)), TIMBER); box3('solid', a, .2, .12, R(0, Y + .1, e * (len / 2)), TIMBER); }
     box3('stone', .9, 2.4, .9, L(-fw * .27, Y + rh * .75, -fd * .2), '#8d93a0'); box3('stone', 1.1, .25, 1.1, L(-fw * .27, Y + rh * .75 + 1.2, -fd * .2), '#6d7280');
     if (lean) { const q = w / 2 + 1.4; box3('roof', 3.5, .18, d * .8, L(q, 2.5, 0, 0, 0, -.36), RED, .42); for (const s of [-1, 1]) { box3('solid', .2, 2.1, .2, L(w / 2 + 2.7, 1, s * d * .36), TIMBER); solid(x, z, ry, w / 2 + 2.7, s * d * .36, .1, .1, y, y + 2); } stack(x + (w / 2 + 1.3) * cos(ry), z - (w / 2 + 1.3) * sin(ry), ry, 3); }
