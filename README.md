@@ -9,7 +9,7 @@ A WebXR game for Meta Quest. It is a static site with no build step: host the fo
 - `src/data.js` lists every item, sword, fighting style, accessory, enemy, quest and shop. Add a line there to add content.
 - `src/progress.js` has levels, stats, money, equipment, buffs and the JSON save; `src/quests.js` the single active quest and kill credit.
 - `src/melee.js` turns fast fists into punches and runs the abilities; `src/gear.js` builds what equipped items look like.
-- `src/menu.js` draws the pop-up menu, the wrist display and messages.
+- `src/menu.js` draws the pop-up menu, the panels in your view and messages.
 - `src/input.js` handles controllers and mouse, `src/audio.js` the sounds, `src/environment.js` the sky, sea and town.
 - `tools/art.js` draws the artwork. After changing it, run `node tools/paint.mjs`.
 - `node tools/test.mjs` checks everything in an emulated Quest 3 (run `npm install` first; needs Playwright).
@@ -26,9 +26,9 @@ A WebXR game for Meta Quest. It is a static site with no build step: host the fo
 | Jump | A | Space |
 | Draw or sheathe sword | Right grip | E |
 | Attack | Swing the sword, or punch with it sheathed | F |
-| Abilities | X, B, press the right stick | Z, X, C |
-| Menu | Menu button (where the browser shares it) or Y | M |
-| Health, energy, quest | Back of your left wrist | Corner of the screen |
+| Abilities | B for the next slot, right trigger to use it | Z, X, C, V |
+| Menu | Menu button, or point at the card at the top left | M, or click the card |
+| Health, energy, Exp, quest | Left side of your view | Left side of the screen |
 | Buttons on the boards | Point and pull the trigger | Click |
 
 The menu font is Merriweather (SIL Open Font License 1.1).

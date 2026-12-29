@@ -13,9 +13,9 @@ export class Combat {
   constructor(world, bandits) {
     this.w = world; this.bandits = bandits; this.p = world.progress; this.hp = this.p.maxHp; this.energy = this.p.maxEnergy; this.tired = 9; this.calm = 9; this.numbers = []; this.out = false; this.red = 0; this.tip = V(); this.base = V(); this.held = false; this.sparks = [];
     for (const a of bandits) { a.life = bar(.8, .07, 5); a.life.position.y = 2.32; a.root.add(a.life); this.#reset(a); }
-    this.life = bar(.3, .016, 950); this.life.position.set(0, -.27, -.8);
+   
     // red at the edge of the view when you are hurt
-    this.edge = new THREE.Mesh(new THREE.SphereGeometry(.38, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, uniforms: { k: { value: 0 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 p;uniform float k;void main(){gl_FragColor=vec4(.75,.03,.05,k*smoothstep(.93,.68,-normalize(p).z));}' })); this.edge.renderOrder = 940; this.edge.frustumCulled = false; world.camera.add(this.life, this.edge);
+    this.edge = new THREE.Mesh(new THREE.SphereGeometry(.38, 24, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, transparent: true, depthTest: false, depthWrite: false, uniforms: { k: { value: 0 } }, vertexShader: 'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec3 p;uniform float k;void main(){gl_FragColor=vec4(.75,.03,.05,k*smoothstep(.93,.68,-normalize(p).z));}' })); this.edge.renderOrder = 940; this.edge.frustumCulled = false; world.camera.add(this.edge);
     for (let i = 0; i < 8; i++) { const t = canvasTex(192, 112, () => {}), s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, depthTest: false, toneMapped: false })); s.scale.set(.62, .36, 1); s.renderOrder = 20; s.visible = false; world.own.add(s); this.numbers.push(s); }
     for (let i = 0; i < 24; i++) { const s = glow(1, '#fff2c4', 1); s.visible = false; world.own.add(s); this.sparks.push(s); }
   }
@@ -62,10 +62,10 @@ export class Combat {
     a.life.visible = !a.downed && a.hp < a.def.hp; a.life.set(a.hp / a.def.hp); a.tag.visible &&= !a.downed;
   }
   update(dt, xr) {
-    this.#blade(dt, xr); this.calm += dt; if (this.calm > 5 && !this.out) this.hp = min(this.p.maxHp, this.hp + .12 * this.p.maxHp * dt); this.hp = min(this.hp, this.p.maxHp); this.tired += dt; this.energy = min(this.p.maxEnergy, this.energy + (this.tired > 1 ? .1 : .03) * this.p.maxEnergy * dt); this.life.visible = xr && this.hp < this.p.maxHp; this.life.set(this.hp / this.p.maxHp);
+    this.#blade(dt, xr); this.calm += dt; if (this.calm > 5 && !this.out) this.hp = min(this.p.maxHp, this.hp + .12 * this.p.maxHp * dt); this.hp = min(this.hp, this.p.maxHp); this.tired += dt; this.energy = min(this.p.maxEnergy, this.energy + (this.tired > 1 ? .1 : .03) * this.p.maxEnergy * dt);
     for (const s of this.numbers) if (s.visible) { s.t += dt * 1.3; s.visible = s.t < 1; s.position.y += dt * .7 * (1 - s.t); s.material.opacity = min(1, 3 - s.t * 3); }
     this.red = max(0, this.red - dt * 1.6); const k = max(this.red * .75, this.hp < this.p.maxHp * .3 ? .3 : 0); this.edge.visible = k > .01; this.edge.material.uniforms.k.value = k;
     for (const s of this.sparks) if (s.visible) { s.t += dt * 5; s.visible = s.t < 1; s.scale.setScalar(s.size * (.35 + s.t * .65)); s.material.opacity = 1 - s.t; }
   }
-  dispose() { for (const a of this.bandits) { a.life.removeFromParent(); a.near = false; } for (const o of [this.life, this.edge]) { o.removeFromParent(); o.traverse(m => m.material?.dispose()); } this.edge.geometry.dispose(); this.bandits.forEach(a => a.life.children.forEach(s => s.material.dispose())); }
+  dispose() { for (const a of this.bandits) { a.life.removeFromParent(); a.near = false; } this.edge.removeFromParent(); this.edge.material.dispose(); this.edge.geometry.dispose(); this.bandits.forEach(a => a.life.children.forEach(s => s.material.dispose())); }
 }

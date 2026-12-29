@@ -4,7 +4,7 @@ export class Quests {
   constructor(progress) { this.p = progress; }
   get active() { const q = this.p.s.quest; return q && { ...QUESTS[q.id], id: q.id, done: q.count }; }
   /** Returns null when accepted, or the reason why not. A new quest replaces the old one. */
-  accept(id) { if (this.p.s.level < QUESTS[id].level) return `Reach level ${QUESTS[id].level} first`; this.p.s.quest = { id, count: 0 }; this.p.tell('quest', id); this.p.save(); return null; }
+  accept(id) { if (this.p.s.level < QUESTS[id].level) return `Requires Level ${QUESTS[id].level}!`; this.p.s.quest = { id, count: 0 }; this.p.tell('quest', id); this.p.save(); return null; }
   cancel() { this.p.s.quest = null; this.p.save(); }
   /** Call once per defeated enemy that this player damaged. */
   kill(type, luck = Math.random) {

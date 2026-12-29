@@ -1,9 +1,9 @@
-import { ITEMS, STATS, QUESTS } from './data.js';
+import { ITEMS, STATS, QUESTS, UNLOCKS } from './data.js';
 // The player's level, stats, money, belongings and settings. Pure rules and one JSON save: nothing here draws or knows about VR.
-const KEY = 'pirate-vr.progress.v1', { floor, max, min, round } = Math;
+const KEY = 'pirate-vr.progress.v2', { floor, max, min, round } = Math;
 export const POINTS = 3, SLOTS = { melee: 'melee', sword: 'sword', accessory: 'accessory' };
-/** Exp needed to leave a level: 15 % more every time. */
-export const required = (level) => round(100 * 1.15 ** (level - 1));
+/** Exp needed to leave a level. Four bandit quests reach level 10. Pacing: 25 is the first level, 15 and 3.2 make later ones slower. */
+export const required = (level) => { const n = level - 1; return round(25 + 15 * n + 3.2 * n * n); };
 const fresh = () => ({ level: 1, exp: 0, cash: 0, points: 0, stats: { melee: 0, defense: 0, sword: 0, fruit: 0 }, items: { combat: 1, cutlass: 1 }, equipped: { melee: 'combat', sword: 'cutlass', accessory: null }, quest: null, boostUntil: 0, settings: { music: 2, sounds: 3, turn: 1, punch: 1 } });
 const whole = (v, d = 0, top = 1e15) => Number.isFinite(v) ? min(top, max(0, floor(v))) : d;
 /** Turns anything read from storage into a valid state, so a damaged or older save never breaks the game. */
@@ -15,14 +15,14 @@ export function clean(raw) {
   if (typeof r.quest?.id === 'string' && Object.hasOwn(QUESTS, r.quest.id)) s.quest = { id: r.quest.id, count: whole(r.quest.count, 0, QUESTS[r.quest.id].count - 1) }; return s;
 }
 export class Progress {
-  constructor() { let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* start fresh */ } this.s = clean(raw); this.heard = []; }
-  /** fn(event, detail): 'change' after every change, plus 'level', 'gain', 'equip', 'quest', 'done'. */
+  constructor() { try { localStorage.removeItem('pirate-vr.progress.v1'); } catch { /* nothing to clear */ } /* the old, faster levels: everyone starts again */ let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* start fresh */ } this.s = clean(raw); this.heard = []; }
+  /** fn(event, detail): 'change' after every change, plus 'level' { level, points }, 'unlock' (island), 'gain', 'equip', 'quest', 'done'. */
   on(fn) { this.heard.push(fn); return () => { this.heard = this.heard.filter(f => f !== fn); }; }
   tell(event, detail) { for (const f of this.heard) f(event, detail); }
   save() { try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* private mode: play on without saving */ } this.tell('change'); }
   // ---- buffs and derived numbers ----
   buff(k) { return ITEMS[this.s.equipped.accessory]?.buffs[k] || 0; }
-  get maxHp() { return round((100 + 10 * this.s.stats.defense + this.buff('hp')) * (1 + this.buff('hpPct') / 100)); }
+  get maxHp() { const own = 100 + 5 * this.s.stats.defense; return own + this.buff('hp') + round(own * this.buff('hpPct') / 100); }
   get maxEnergy() { return 100 + 5 * this.s.stats.melee + this.buff('energy'); }
   get speed() { return 1 + this.buff('speed') / 100; }
   /** kind: 'melee' | 'sword' | 'fruit'. Every stat point adds 4 %. */
@@ -32,7 +32,7 @@ export class Progress {
   // ---- growing ----
   gain(exp, cash = 0) {
     const s = this.s, e = round(exp * (this.boosted ? 2 : 1) * (1 + this.buff('exp') / 100)), c = round(cash * (1 + this.buff('cash') / 100)), from = s.level; s.exp += e; s.cash += c;
-    while (s.exp >= required(s.level)) { s.exp -= required(s.level); s.level++; s.points += POINTS; } this.tell('gain', { exp: e, cash: c }); if (s.level > from) this.tell('level', s.level); this.save(); return e;
+    while (s.exp >= required(s.level)) { s.exp -= required(s.level); s.level++; s.points += POINTS; } this.tell('gain', { exp: e, cash: c }); if (s.level > from) this.tell('level', { level: s.level, points: (s.level - from) * POINTS }); for (const l in UNLOCKS) if (from < l && s.level >= l) this.tell('unlock', { level: l, island: UNLOCKS[l] }); this.save(); return e;
   }
   spend(stat, n = 1) { n = min(n, this.s.points); if (!Object.hasOwn(STATS, stat) || !(n > 0)) return false; this.s.points -= n; this.s.stats[stat] += n; this.save(); return true; }
   boost(seconds) { this.s.boostUntil = max(Date.now(), this.s.boostUntil) + seconds * 1000; this.save(); }
