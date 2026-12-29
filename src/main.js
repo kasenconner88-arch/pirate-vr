@@ -27,7 +27,7 @@ function show(make) {
   stage = make(); scene.add(stage.group); const pm = new THREE.PMREMGenerator(renderer), m = stage.skyMap; m.mapping = THREE.EquirectangularReflectionMapping; scene.environment?.dispose(); scene.environment = pm.fromEquirectangular(m).texture; scene.environmentIntensity = .9; pm.dispose();
 }
 function openSelection() { show(() => new SelectionScreen({ renderer, pointers, fade, onDone: enterWorld })); fade.to(0, .8); }
-function enterWorld() { show(() => new World({ renderer, pointers, rig, camera, onLeave: () => fade.to(1, .6).then(() => { factions.clear(); openSelection(); }) })); stage.start(); fade.to(0, 1.4); }
+function enterWorld() { show(() => new World({ renderer, pointers, rig, camera, fade, onLeave: () => fade.to(1, .6).then(() => { factions.clear(); openSelection(); }) })); stage.start(); fade.to(0, 1.4); }
 
 // Face the player towards the scene and put the panels at their own eye height (standing or seated).
 function recenter() {

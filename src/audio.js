@@ -37,6 +37,9 @@ export const sfx = {
     roots.forEach(([dt, ch], i) => ch.forEach(n => { const last = i === 2; for (const k of [.997, 1.003]) tone('sawtooth', n * k, n * k, t + .12 + dt, .04, .055, last ? 1.7 : .2, f === 'marines' ? 2600 : 1800); }));
   },
   swing(k = 1) { if (!ready()) return; noise(ac.currentTime, .03, .16 * k, .16, 'bandpass', 900, 3200, 1.2); },
+  hit() { if (!ready()) return; const t = ac.currentTime; noise(t, .002, .34, .09, 'highpass', 3200, 1500); tone('triangle', 210, 70, t, .003, .4, .12); [1870, 2790].forEach(h => tone('sine', h, h * .99, t, .002, .05, .3)); },
+  hurt() { if (!ready()) return; const t = ac.currentTime; tone('sine', 150, 48, t, .003, .6, .2); noise(t, .003, .3, .13, 'lowpass', 1500, 260); },
+  defeat() { if (!ready()) return; const t = ac.currentTime; this.hit(); tone('sine', 110, 42, t + .3, .004, .5, .22); noise(t + .3, .004, .22, .2, 'lowpass', 900, 160); [523.3, 659.3, 784].forEach((h, i) => tone('triangle', h, h, t + .42 + i * .07, .005, .1, .3)); },
   step(run) { if (!ready()) return; noise(ac.currentTime, .004, run ? .075 : .045, .07, 'lowpass', 900, 240); },
   jump() { if (!ready()) return; noise(ac.currentTime, .02, .07, .16, 'bandpass', 500, 1400); },
   land() { if (!ready()) return; tone('sine', 120, 55, ac.currentTime, .004, .28, .14); noise(ac.currentTime, .004, .12, .1, 'lowpass', 1100, 260); },

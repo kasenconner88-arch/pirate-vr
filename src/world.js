@@ -4,8 +4,9 @@ import { tex, bakeSky, makeSky, makeOcean, canvasTex, woodMat, shipCard } from '
 import { buildIsland, ground, collide, canStand, SEA, ARENA } from './island.js';
 import { Avatar } from './avatar.js';
 import { EYE, OPTIONS, PRESETS, cleanLook, loadLook, saveLook } from './character.js';
+import { Combat } from './combat.js';
 import { sfx, music } from './audio.js';
-// Rookie Island: walking, jumping, sword, your own body, the wardrobe and the islanders.
+// Rookie Island: walking, jumping, sword, your own body, the wardrobe and the islanders. The fighting is in combat.js.
 const { sin, cos, PI, abs, min, max, hypot } = Math, clamp = THREE.MathUtils.clamp, UP = THREE.Object3D.DEFAULT_UP, wrap = (a) => Math.atan2(sin(a), cos(a)), GREEN = '#46f04a';
 const L = (hair, hairColor, face, eyes, skin, outfit, colors, extra, body) => ({ hair, hairColor, face, eyes, skin, outfit, colors, extra, body });
 const BANDITS = [L(5, 1, 2, 4, 2, 0, 3, 1, 0), L(2, 0, 2, 2, 1, 3, 4, 3, 0)];
@@ -17,7 +18,7 @@ const FOLK = [ // name, tag, colour, x, z, facing, stance, look
 let island, folk; // built once behind the loading bar, then kept for the whole visit
 export async function prepareWorld(onProgress) {
   const rest = () => new Promise(r => setTimeout(r)); island = buildIsland(); onProgress?.(.3); await rest(); folk = [];
-  for (const [i, [name, tag, color, x, z, yaw, stance, look]] of FOLK.entries()) { const a = new Avatar(look, { ground, sheet: 256 }); a.place(x, ground(x, z, 0), z, yaw); a.home0 = { x, z, yaw }; a.kind = stance; a.stance = stance === 'bandit' ? null : stance; a.sword.visible = stance === 'bandit'; a.goal = null; a.wait = i; a.tag = label(name, tag, color); a.root.add(a.tag); folk.push(a); onProgress?.(.3 + .7 * (i + 1) / FOLK.length); await rest(); }
+  for (const [i, [name, tag, color, x, z, yaw, stance, look]] of FOLK.entries()) { const a = new Avatar(look, { ground, sheet: 256 }); a.place(x, ground(x, z, 0), z, yaw); a.home0 = { x, z, yaw }; a.kind = stance; a.stance = stance === 'bandit' ? null : stance; a.sword.visible = stance === 'bandit'; a.tag = label(name, tag, color); a.root.add(a.tag); folk.push(a); onProgress?.(.3 + .7 * (i + 1) / FOLK.length); await rest(); }
 }
 function label(name, tag, color) {
   const g = new THREE.Group(), t = canvasTex(512, 256, (c) => { c.textAlign = 'center'; c.lineJoin = 'round'; c.strokeStyle = '#101018'; c.fillStyle = color; if (tag) { c.font = '150px "Germania One"'; c.lineWidth = 20; c.strokeText(tag, 256, 130); c.fillText(tag, 256, 130); } c.font = '700 56px "Barlow Semi Condensed"'; c.lineWidth = 12; c.strokeText(name, 256, 220); c.fillStyle = '#fff'; c.fillText(name, 256, 220); });
@@ -25,8 +26,8 @@ function label(name, tag, color) {
   if (tag) { const r = new THREE.Mesh(new THREE.RingGeometry(.82, 1, 48).rotateX(-PI / 2), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: .75, depthWrite: false })); r.position.y = .06; g.add(r); g.ring = r; } return g;
 }
 export class World {
-  constructor({ renderer, pointers, rig, camera, onLeave }) {
-    const id = this.id = factions.current, f = FACTIONS[id], pir = id === 'pirates'; Object.assign(this, { renderer, pointers, rig, camera, onLeave }); this.t = 0; this.keys = new Set(); const g = this.group = new THREE.Group(); this.own = new THREE.Group(); g.add(this.own, island.group);
+  constructor({ renderer, pointers, rig, camera, fade, onLeave }) {
+    const id = this.id = factions.current, f = FACTIONS[id], pir = id === 'pirates'; Object.assign(this, { renderer, pointers, rig, camera, fade, onLeave }); this.t = 0; this.keys = new Set(); const g = this.group = new THREE.Group(); this.own = new THREE.Group(); g.add(this.own, island.group);
     this.skyMap = bakeSky(renderer, 2); this.own.add(makeSky(this.skyMap), makeOcean(this.skyMap, SEA, 2), new THREE.HemisphereLight('#c3cffb', '#7d7060', 2.1));
     const moon = this.moon = new THREE.DirectionalLight('#f1ecff', 2.2); moon.position.set(-72, 99, -88); moon.target.position.set(0, 0, 20); moon.castShadow = true; moon.shadow.mapSize.set(4096, 4096); Object.assign(moon.shadow.camera, { left: -105, right: 105, top: 105, bottom: -105, near: 10, far: 330 }); moon.shadow.normalBias = .25; this.own.add(moon, moon.target);
     renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true; // the scenery never moves, so its shadows are drawn once
@@ -34,7 +35,7 @@ export class World {
     for (const a of folk) g.add(a.root);
     this.look = loadLook(); this.me = new Avatar(this.look, { ground, sheet: 512 }); this.double = new Avatar(this.look, { ground, sheet: 1024 }); g.add(this.me.root, this.double.root); this.double.place(-1.75, 0, -3.5, PI - .5);
     this.pos = new THREE.Vector3(0, 0, 0); this.vy = 0; this.air = false; this.running = false; this.lift = 0; this.yaw = 0; this.pitch = -.12; this.btn = {};
-    this.targets = []; this.#sign(f, pir); this.#wardrobe();
+    this.combat = new Combat(this, folk.filter(a => a.kind === 'bandit')); this.targets = []; this.#sign(f, pir); this.#wardrobe();
     this.kd = (e) => { if (e.metaKey || e.ctrlKey) return; if (e.code === 'Space') e.preventDefault(); if (!e.repeat) { if (e.code === 'KeyE') this.#draw(); if (e.code === 'KeyF') this.#cut(); } this.keys.add(e.code); }; this.ku = (e) => this.keys.delete(e.code); this.blur = () => this.keys.clear(); addEventListener('keydown', this.kd); addEventListener('keyup', this.ku); addEventListener('blur', this.blur);
     let last = null; const el = renderer.domElement; this.pd = (e) => { last = [e.clientX, e.clientY]; }; this.pm = (e) => { if (!last || renderer.xr.isPresenting) return; this.yaw += (e.clientX - last[0]) * -.005; this.pitch = clamp(this.pitch - (e.clientY - last[1]) * .004, -1.1, .5); last = [e.clientX, e.clientY]; }; this.pu = () => { last = null; }; el.addEventListener('pointerdown', this.pd); addEventListener('pointermove', this.pm); addEventListener('pointerup', this.pu);
   }
@@ -65,8 +66,10 @@ export class World {
   start() { this.pointers.setTargets(this.targets); this.pointers.enabled = true; this.redraw(); music.play(); }
   /** Standing players get a body of their own size. Seated players are raised to standing height instead. */
   setEyeHeight(y) { const seated = y < 1.3; this.me.scale = seated ? 1 : clamp(y / EYE, .84, 1.28); this.lift = seated ? EYE - y : 0; this.pos.set(0, 0, 0); this.vy = 0; this.air = false; this.me.air = false; this.seen = null; this.pointers.xr.forEach(p => { p.grip.scale.setScalar(1); }); }
+  /** Beaten: fade out, wake up on the green with full health. */
+  defeated() { this.fade.to(1, .9).then(() => { if (this.gone) return; const { rig, pos } = this; if (this.renderer.xr.isPresenting) { rig.position.x -= pos.x; rig.position.z -= pos.z; rig.position.y = this.lift; this.seen = null; } pos.set(0, 0, 0); this.vy = 0; this.air = this.me.air = false; this.yaw = 0; if (!this.renderer.xr.isPresenting) this.me.place(0, 0, 0, 0); this.combat.revive(); this.fade.to(0, 1); }); }
   #draw() { const s = this.me.sword; s.visible = !s.visible; this.me.swing = null; sfx.swing(.7); }
-  #cut() { if (this.renderer.xr.isPresenting) return; if (!this.me.sword.visible) this.#draw(); if (this.me.attack()) setTimeout(() => sfx.swing(), 150); }
+  #cut() { if (this.renderer.xr.isPresenting || this.combat.out) return; if (!this.me.sword.visible) this.#draw(); if (this.me.attack()) setTimeout(() => sfx.swing(), 150); }
   update(dt) {
     this.t += dt; island.update(dt, this.t); this.ship.rotation.z = sin(this.t * .6) * .02; this.ship.position.y = SEA - .2 + sin(this.t * .8) * .15; const xr = this.renderer.xr.isPresenting, me = this.me; if (!dt) return;
     if (xr !== this.wasXR) { this.wasXR = xr; me.local = xr; me.b.head.scale.setScalar(xr ? .0001 : 1.1); this.pointers.xr.forEach(p => { p.model.visible = !xr; }); if (!xr) { this.lift = 0; me.scale = 1; } this.seen = null; }
@@ -75,6 +78,7 @@ export class World {
     let x = 0, y = 0, turn = 0, jump = false; const press = (k, on) => { const was = this.btn[k]; this.btn[k] = on; return on && !was; }, hands = {};
     if (xr) for (const s of this.renderer.xr.getSession()?.inputSources || []) { const p = s.gamepad, a = p?.axes; if (!a || a.length < 4) continue; const b = (i) => p.buttons[i]?.pressed || false; hands[s.handedness] = { grip: p.buttons[1]?.value || 0, trig: p.buttons[0]?.value || 0 }; if (s.handedness === 'left') { x = a[2]; y = a[3]; if (press('run', b(3))) this.running = !this.running; } else if (s.handedness === 'right') { turn = a[2]; jump = press('jump', b(4)); if (press('sword', b(1))) this.#draw(); } }
     else { const k = (...c) => c.some(q => this.keys.has(q)) ? 1 : 0; x = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft'); y = k('KeyS', 'ArrowDown') - k('KeyW', 'ArrowUp'); jump = press('jump', !!k('Space')); this.running = !!k('ShiftLeft', 'ShiftRight'); }
+    if (this.combat.out) { x = y = 0; jump = false; }
     const rig = this.rig, cam = this.camera, head = new THREE.Vector3(), look = new THREE.Vector3(), q = new THREE.Quaternion();
     if (xr) { if (abs(turn) < .4) this.turned = false; else if (!this.turned) { this.turned = true; cam.getWorldPosition(head); const a = -Math.sign(turn) * PI / 6; rig.position.sub(head).applyAxisAngle(UP, a).add(head); rig.rotation.y += a; } rig.updateMatrixWorld(true); }
     const neck = () => { cam.getWorldPosition(head); cam.getWorldQuaternion(q); return look.set(0, 0, .085 * me.scale).applyQuaternion(q).add(head); };
@@ -93,7 +97,7 @@ export class World {
       if (n > .15) { const a = this.yaw + Math.atan2(-x, -y); me.yaw += wrap(a - me.yaw) * (1 - Math.exp(-11 * dt)); } else if (me.swing) me.yaw += wrap(this.yaw - me.yaw) * (1 - Math.exp(-11 * dt));
       rig.position.copy(this.pos); let d = 3.5; const v = new THREE.Vector3(sin(this.yaw) * cos(this.pitch), -sin(this.pitch), cos(this.yaw) * cos(this.pitch)), eye = new THREE.Vector3(); for (let i = 1; i <= 8; i++) { eye.copy(this.pos).addScaledVector(v, i / 8 * 3.5); eye.y += 1.2; const c = collide(eye.clone(), .15); if (eye.y + .2 < ground(eye.x, eye.z, eye.y) || hypot(c.x - eye.x, c.z - eye.z) > .02) { d = max(.9, (i - 1) / 8 * 3.5); break; } } this.dist = min(d, (this.dist ?? d) + dt * 4); cam.position.set(0, 1.62, 0).addScaledVector(v, this.dist); cam.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     }
-    me.update(dt, tr); if (!this.air && me.speed > .4 && floor2(old) !== floor2(me.phase)) sfx.step(me.run > .5); if (xr && me.sword.visible && me.trail.speed > 5.5 && !(this.whoosh > this.t)) { this.whoosh = this.t + .32; sfx.swing(min(1.3, me.trail.speed / 9)); }
+    me.update(dt, tr); this.combat.update(dt, xr); if (!this.air && me.speed > .4 && floor2(old) !== floor2(me.phase)) sfx.step(me.run > .5); if (xr && me.sword.visible && me.trail.speed > 5.5 && !(this.whoosh > this.t)) { this.whoosh = this.t + .32; sfx.swing(min(1.3, me.trail.speed / 9)); }
     this.#mirror(dt, tr); this.#folk(dt);
   }
   // the double copies you like a mirror while you stand in front of the wardrobe
@@ -103,14 +107,14 @@ export class World {
   }
   #folk(dt) {
     for (const a of folk) {
-      const dx = this.pos.x - a.pos.x, dz = this.pos.z - a.pos.z, d = hypot(dx, dz); a.root.visible = d < 70; a.trail.mesh.visible &&= a.root.visible; if (!a.root.visible) continue; a.model.setDetail(d < 16); a.tag.visible = d < 28; if (a.tag.ring) a.tag.ring.scale.setScalar(1 + sin(this.t * 2.4) * .04);
+      const dx = this.pos.x - a.pos.x, dz = this.pos.z - a.pos.z, d = hypot(dx, dz); a.root.visible = d < 70 && !a.gone; a.trail.mesh.visible &&= a.root.visible; if (!a.root.visible) { if (a.gone) this.combat.bandit(a, dt, d); continue; } a.model.setDetail(d < 16); a.tag.visible = d < 28; if (a.tag.ring) a.tag.ring.scale.setScalar(1 + sin(this.t * 2.4) * .04);
       a.due = (a.due || 0) + dt; if (d > 25 && a.due < .055) continue; const s = min(.1, a.due); a.due = 0; const see = d < 7 ? clamp(wrap(Math.atan2(-dx, -dz) - a.yaw), -1.1, 1.1) : 0; a.lookYaw = (a.lookYaw || 0) + (see - (a.lookYaw || 0)) * (1 - Math.exp(-5 * s));
-      if (a.kind === 'bandit') { if (a.wait > 0) a.wait -= s; else { a.goal ||= [ARENA.x + (Math.random() - .5) * 24, ARENA.z + (Math.random() - .5) * 24]; const gx = a.goal[0] - a.pos.x, gz = a.goal[1] - a.pos.z, l = hypot(gx, gz); if (l < .5) { a.goal = null; a.wait = 2 + Math.random() * 5; if (Math.random() < .6) a.attack(); } else { a.yaw += wrap(Math.atan2(-gx, -gz) - a.yaw) * (1 - Math.exp(-4 * s)); a.pos.x -= sin(a.yaw) * 1.3 * s; a.pos.z -= cos(a.yaw) * 1.3 * s; collide(a.pos); a.pos.y = ground(a.pos.x, a.pos.z, a.pos.y); } } }
+      if (a.kind === 'bandit') this.combat.bandit(a, s, d);
       a.update(s);
     }
   }
   dispose() {
-    music.stop(); removeEventListener('keydown', this.kd); removeEventListener('keyup', this.ku); removeEventListener('blur', this.blur); this.renderer.domElement.removeEventListener('pointerdown', this.pd); removeEventListener('pointermove', this.pm); removeEventListener('pointerup', this.pu); this.pointers.setTargets([]); this.pointers.xr.forEach(p => { p.model.visible = true; });
+    this.gone = true; this.combat.dispose(); music.stop(); removeEventListener('keydown', this.kd); removeEventListener('keyup', this.ku); removeEventListener('blur', this.blur); this.renderer.domElement.removeEventListener('pointerdown', this.pd); removeEventListener('pointermove', this.pm); removeEventListener('pointerup', this.pu); this.pointers.setTargets([]); this.pointers.xr.forEach(p => { p.model.visible = true; });
     this.group.remove(island.group); for (const a of folk) { a.root.removeFromParent(); a.trail.mesh.removeFromParent(); } this.me.dispose(); this.double.dispose(); this.renderer.shadowMap.enabled = false; this.moon.shadow.map?.dispose(); this.own.traverse(o => { o.geometry?.dispose(); const m = o.material; if (m?.map?.isCanvasTexture) m.map.dispose(); m?.dispose?.(); }); this.skyMap.renderTarget?.dispose(); this.skyMap.dispose();
   }
 }
