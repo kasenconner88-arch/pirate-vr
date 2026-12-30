@@ -22,7 +22,7 @@ function shape(X, z) {
   h = mix(h, DECK, ss(1.2, -.8, terrace(x, z))); h = mix(h, UP, ss(1.4, -.6, plateau(x, z)));
   for (const [a, b, c, d, y0, y1, wd] of [[10, -34, 20, -27, -3.2, DECK, 2.1], [33.5, -7, 36, 6, DECK, UP, 2.1]]) { const [q, t] = seg(x, z, a, b, c, d); h = mix(h, mix(y0, y1, t), ss(wd + 1.4, wd, q)); }
   { const [q] = seg(x, z, -62, -27, -37, -23); h = mix(h, SEA - .3, ss(3.4, 1.4, q) * ss(6, 0, m)); } // the grey gully in the north-west
-  h = mix(SEA - 2.4, h, ss(18.4, 22.6, r + sin(atan2(z, x) * 5) * .7)); h = mix(h, -3.05, ss(8.4, 7.4, r));
+  h = mix(SEA - 2.4, h, ss(18.4, 22.6, r + sin(atan2(z, x) * 5) * .7)); h = mix(h, -3.05, ss(7.2, 6, r));
   h = mix(h, -4.62, ss(3, -1.5, w)); h = mix(h, -3.75, ss(-4, -5.6, w)); h = mix(h, -2.35, ss(1.1, -.7, min(blobs(x, z, HIGH, 7), blobs(x, z, HIGH2, 7))) * ss(-1, -3, w));
   { const [q] = seg(x, z, ...STREAM), k = ss(12, 0, w); h = mix(h, SEA + .9, ss(6.4, 4.6, q) * k); h = mix(h, SEA - .45, ss(3.6, 2, q) * k); }
   for (const [a, b, R] of ISLETS) h = max(h, mix(-9.5, -4.7, ss(R + 2.6, R - 1.6, hypot(x - a, z - b) + wob(x * 1.7, z * 1.7) * .4))); return h;
