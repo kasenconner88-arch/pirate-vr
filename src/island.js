@@ -16,16 +16,21 @@ function shape(x, z) {
   const up = upper(x, z), lo = lower(x, z), r = hypot(x, z); let h = mix(-9.5, LOW, ss(5, -6, lo)); h = mix(h, .3 * ss(40, 48, r) * sin(x * .19) * cos(z * .16) * ss(0, -6, up), ss(2.4, -.3, up));
   for (const [a, b, c, d, w] of RAMPS) { const [q, t] = seg(x, z, a, b, c, d); h = mix(h, LOW * t, ss(w + 2.6, w, q)); } return h;
 }
-const H = new Float32Array((NX + 1) * (NZ + 1)); for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) H[j * (NX + 1) + i] = shape(X0 + i * W / NX, Z0 + j * D / NZ);
-/** Height of the drawn ground mesh, triangle for triangle, so nobody floats or sinks. */
-export function terrain(x, z) { const u = min(NX - .001, max(0, (x - X0) / W * NX)), v = min(NZ - .001, max(0, (z - Z0) / D * NZ)), i = floor(u), j = floor(v), a = u - i, b = v - j, k = j * (NX + 1) + i, h0 = H[k], h1 = H[k + 1], h2 = H[k + NX + 1], h3 = H[k + NX + 2]; return a + b <= 1 ? h0 + (h1 - h0) * a + (h2 - h0) * b : h3 + (h2 - h3) * (1 - a) + (h1 - h3) * (1 - b); }
-
-const boxes = [], floors = []; // solid boxes and walkable tops, both { x, z, c, s, hx, hz, ... }
-const obb = (x, z, ry, hx, hz, o) => ({ x, z, c: cos(ry), s: sin(ry), hx, hz, R: hypot(hx, hz), ...o });
-export function ground(x, z, y) { let h = terrain(x, z); for (const f of floors) { const dx = x - f.x, dz = z - f.z; if (abs(dx) < f.R && abs(dz) < f.R && f.y > h && f.y < y + .5 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz) h = f.y; } return h; }
+// ---- places: the height map of an island and everything solid on it. Islands lie far apart in one world, so a spot alone says which of them counts. ----
+const KN = 768, SITES = [], siteAt = (x) => SITES.find(s => x > s.X0 && x < s.X0 + s.W) || SITES[0];
+export function makeSite({ X0, Z0, W, D, NX, NZ, shape }) {
+  const H = new Float32Array((NX + 1) * (NZ + 1)); for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) H[j * (NX + 1) + i] = shape(X0 + i * W / NX, Z0 + j * D / NZ);
+  /** Height of the drawn ground mesh, triangle for triangle, so nobody floats or sinks. */
+  const terrain = (x, z) => { const u = min(NX - .001, max(0, (x - X0) / W * NX)), v = min(NZ - .001, max(0, (z - Z0) / D * NZ)), i = floor(u), j = floor(v), a = u - i, b = v - j, k = j * (NX + 1) + i, h0 = H[k], h1 = H[k + 1], h2 = H[k + NX + 1], h3 = H[k + NX + 2]; return a + b <= 1 ? h0 + (h1 - h0) * a + (h2 - h0) * b : h3 + (h2 - h3) * (1 - a) + (h1 - h3) * (1 - b); };
+  const kinds = new Uint8Array(KN * KN); // 0 dirt, 1 grass, 2 mud, read back from the painted map
+  const S = { X0, Z0, W, D, NX, NZ, H, terrain, kinds, boxes: [], floors: [], roofs: [], painted: (x, z) => kinds[floor((z - Z0) / D * KN) * KN + floor((x - X0) / W * KN)], steep: (x, z, h) => max(abs(terrain(x + .5, z) - h), abs(terrain(x, z + .5) - h)) }; // boxes are solid, floors are walkable tops, both { x, z, c, s, hx, hz, ... }
+  SITES.push(S); return S;
+}
+export const obb = (x, z, ry, hx, hz, o) => ({ x, z, c: cos(ry), s: sin(ry), hx, hz, R: hypot(hx, hz), ...o });
+export function ground(x, z, y) { const S = siteAt(x); let h = S.terrain(x, z); for (const f of S.floors) { const dx = x - f.x, dz = z - f.z; if (abs(dx) < f.R && abs(dz) < f.R && f.y > h && f.y < y + .5 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz) h = f.y; } return h; }
 /** Moves p (feet position) out of walls, fences, trunks and deep water. */
 export function collide(p, r = .28) {
-  for (let n = 0; n < 2; n++) for (const b of boxes) {
+  const { boxes } = siteAt(p.x); for (let n = 0; n < 2; n++) for (const b of boxes) {
     const dx = p.x - b.x, dz = p.z - b.z, m = b.R + r; if (abs(dx) > m || abs(dz) > m || p.y + 1.6 < b.y0 || p.y + .4 > b.y1) continue;
     if (b.round) { const d = hypot(dx, dz), k = b.hx + r; if (d < k) { const q = d || 1; p.x = b.x + (d ? dx / q : 1) * k; p.z = b.z + dz / q * k; } continue; }
     const u = dx * b.c - dz * b.s, w = dx * b.s + dz * b.c, cu = max(-b.hx, min(b.hx, u)), cw = max(-b.hz, min(b.hz, w)); let nu = u - cu, nw = w - cw, d = hypot(nu, nw); if (d >= r) continue;
@@ -34,24 +39,27 @@ export function collide(p, r = .28) {
   }
   return p;
 }
-const roofs = [];
 /** The house over a spot, or undefined. y0: ceiling, y1: ridge. */
-export const roofAt = (x, z) => roofs.find(f => { const dx = x - f.x, dz = z - f.z; return abs(dx) < f.R + 1 && abs(dz) < f.R + 1 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz; });
+export const roofAt = (x, z) => siteAt(x).roofs.find(f => { const dx = x - f.x, dz = z - f.z; return abs(dx) < f.R + 1 && abs(dz) < f.R + 1 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz; });
+/** Hangs moving floors and walls, such as a boat's, on every island. */
+export const moor = (floors, boxes) => SITES.forEach(s => { s.floors.push(...floors); s.boxes.push(...boxes); });
+/** Whether the water is deep and empty enough for a hull. */
+export const afloat = (x, z) => { const S = siteAt(x), hits = (b) => !b.boat && abs(x - b.x) < b.R + .3 && abs(z - b.z) < b.R + .3 && abs((x - b.x) * b.c - (z - b.z) * b.s) < b.hx + .3 && abs((x - b.x) * b.s + (z - b.z) * b.c) < b.hz + .3; return S.terrain(x, z) < SEA - .9 && !S.floors.some(f => f.y > SEA - 1 && hits(f)) && !S.boxes.some(b => b.round ? hypot(x - b.x, z - b.z) < b.R + .3 : hits(b)); };
 export const canStand = (x, z, y) => { const g = ground(x, z, y); return g > SEA - .95 && g - y < .55; }; // you can wade in up to the waist
-// ---- what the ground is made of ----
-const KN = 768, kinds = new Uint8Array(KN * KN); // 0 dirt, 1 grass, 2 mud, read back from the painted map
-const painted = (x, z) => kinds[floor((z - Z0) / D * KN) * KN + floor((x - X0) / W * KN)], steep = (x, z, h) => max(abs(terrain(x + .5, z) - h), abs(terrain(x, z + .5) - h));
 /** What a foot at x, z touches: grass, dirt, mud, sand, stone, wood, metal, carpet, shallow or deep (water). */
 export function surfaceAt(x, z, y) {
-  let h = terrain(x, z), s = ''; for (const f of floors) { const dx = x - f.x, dz = z - f.z; if (abs(dx) < f.R && abs(dz) < f.R && f.y > h && f.y < y + .5 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz) { h = f.y; s = f.m || 'wood'; } }
-  if (s) return s; if (h < SEA - .4) return 'deep'; if (h < SEA + .02) return 'shallow'; if (steep(x, z, h) > .5) return 'stone'; return h < -4.8 ? 'sand' : ['dirt', 'grass', 'mud'][painted(x, z)] || 'dirt';
+  const S = siteAt(x); let h = S.terrain(x, z), s = ''; for (const f of S.floors) { const dx = x - f.x, dz = z - f.z; if (abs(dx) < f.R && abs(dz) < f.R && f.y > h && f.y < y + .5 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz) { h = f.y; s = f.m || 'wood'; } }
+  if (s) return s; if (h < SEA - .4) return 'deep'; if (h < SEA + .02) return 'shallow'; if (S.steep(x, z, h) > .5) return 'stone'; return h < -4.8 ? 'sand' : ['dirt', 'grass', 'mud'][S.painted(x, z)] || 'dirt';
 }
 /** Terrain heights for the ocean shader: shallow water is clear and foams on the beach. */
-export const shoreMap = () => { const t = new THREE.DataTexture(Uint8Array.from(H, h => max(0, min(255, (h + 11) / 12 * 255))), NX + 1, NZ + 1, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return { map: t, area: [X0, Z0, W, D] }; };
+export const shoreMap = ({ H, NX, NZ, X0, Z0, W, D }) => { const t = new THREE.DataTexture(Uint8Array.from(H, h => max(0, min(255, (h + 11) / 12 * 255))), NX + 1, NZ + 1, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return { map: t, area: [X0, Z0, W, D] }; };
+/** Points along the water's edge, for the sound of the waves. */
+export const shoreline = ({ X0, Z0, W, D, terrain }) => {const shore = []; for (let z = Z0 + 2; z < Z0 + D - 2; z += 2.5) for (let x = X0 + 2; x < X0 + W - 2; x += 2.5) if (terrain(x, z) > SEA !== terrain(x + 2.5, z) > SEA || terrain(x, z) > SEA !== terrain(x, z + 2.5) > SEA) shore.push([x, z]); return shore; };
+const S0 = makeSite({ X0, Z0, W, D, NX, NZ, shape }), { terrain, boxes, floors, roofs, steep } = S0;
 
 // ---- merged scenery: everything that shares a material and a 48 m tile becomes one mesh ----
 const WOODS = new Set(['#4a3024', '#5b3b2b', '#6b4632', '#70492f', '#855a3a']); // colours that are always timber: they get grain
-class Batch {
+export class Batch {
   constructor() { this.m = new Map(); }
   add(mat, geo, M, color) {
     if (mat === 'solid' && WOODS.has(color)) mat = 'timber';
@@ -60,9 +68,9 @@ class Batch {
   }
   build(mats, group) { for (const b of this.m.values()) { const g = new THREE.BufferGeometry(); for (const [k, a, n] of [['position', b.p, 3], ['normal', b.n, 3], ['uv', b.u, 2], ['color', b.c, 3]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, n)); const m = new THREE.Mesh(g, mats[b.mat]); m.castShadow = b.mat !== 'glass'; m.receiveShadow = true; group.add(m); } }
 }
-const box = (w, h, d, s = .5, grain = false) => { const g = new THREE.BoxGeometry(w, h, d), u = g.attributes.uv, S = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; for (let i = 0; i < 24; i++) { const [a, b] = S[i >> 2]; if (grain && a > b) u.setXY(i, u.getY(i) * b * s, u.getX(i) * a * s); else u.setXY(i, u.getX(i) * a * s, u.getY(i) * b * s); } return g; };
-const at = (x, y, z, ry = 0, rx = 0, rz = 0) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).setPosition(x, y, z);
-const TIMBER = '#4a3024', BEAM = '#5b3b2b', PLASTER = '#f3d995', PEACH = '#f1bd85', STONE = '#7d8494', RED = '#d5492a', GREEN = '#3f7a4c', PLANK = '#a47a58';
+export const box = (w, h, d, s = .5, grain = false) => { const g = new THREE.BoxGeometry(w, h, d), u = g.attributes.uv, S = [[d, h], [d, h], [w, d], [w, d], [w, h], [w, h]]; for (let i = 0; i < 24; i++) { const [a, b] = S[i >> 2]; if (grain && a > b) u.setXY(i, u.getY(i) * b * s, u.getX(i) * a * s); else u.setXY(i, u.getX(i) * a * s, u.getY(i) * b * s); } return g; };
+export const at = (x, y, z, ry = 0, rx = 0, rz = 0) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).setPosition(x, y, z);
+export const TIMBER = '#4a3024', BEAM = '#5b3b2b', PLASTER = '#f3d995', PEACH = '#f1bd85', STONE = '#7d8494', RED = '#d5492a', GREEN = '#3f7a4c', PLANK = '#a47a58';
 
 /** Four greyscale surfaces in one texture: r grass, g earth with pebbles, b rippled sand, a cracked rock. */
 function groundDetail(rnd) {
@@ -76,8 +84,8 @@ function groundDetail(rnd) {
 /** Shared corners get one smooth normal, half way between faceted and round. */
 function soften(g) { const p = g.attributes.position, n = g.attributes.normal, m = new Map(), key = (i) => `${p.getX(i).toFixed(3)}|${p.getY(i).toFixed(3)}|${p.getZ(i).toFixed(3)}`, v = V(0, 0, 0); for (let i = 0; i < p.count; i++) { const k = key(i); if (!m.has(k)) m.set(k, V(0, 0, 0)); m.get(k).add(v.fromBufferAttribute(n, i)); } for (let i = 0; i < p.count; i++) { const s = m.get(key(i)).clone().normalize().multiplyScalar(.7).addScaledVector(v.fromBufferAttribute(n, i), .3).normalize(); n.setXYZ(i, s.x, s.y, s.z); } }
 
-export function buildIsland() {
-  const group = new THREE.Group(), B = new Batch(), sails = []; let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+/** What every island is built with: materials, ground, and things that stand about. */
+export function kit({ X0, Z0, W, D, NX, NZ, H, terrain, boxes, floors, kinds, painted, steep }, B, group, rnd) {
   const T = (w, h, f) => { const t = canvasTex(w, h, f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
   const speck = (g, w, h, n, a, s = 3) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},${rnd() * a})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * s, 1 + rnd() * s); } };
   const wood = woodTex().clone(); wood.wrapS = wood.wrapT = THREE.RepeatWrapping; wood.repeat.set(.5, .5);
@@ -93,14 +101,44 @@ export function buildIsland() {
     wood: mat(wood, { color: '#ffffff' }), solid: mat(null, { flatShading: true }), timber: mat(grain), rock: rockMat(), smooth: mat(null), glass: new THREE.MeshBasicMaterial({ vertexColors: true }),
   };
   const box3 = (k, w, h, d, M, c, s) => B.add(k, box(w, h, d, s, k === 'solid'), M, c), log = (r0, r1, l, n = 7) => { const g = new THREE.CylinderGeometry(r0, r1, l, n), u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * .5, u.getY(i) * l * .5); return g; };
-  const beds = [], ivy = [];
   const local = (x, y, z, ry) => { const M = at(x, y, z, ry); return (a, b, c, r = 0, rx = 0, rz = 0) => M.clone().multiply(at(a, b, c, r, rx, rz)); };
   const solid = (x, z, ry, a, c, hx, hz, y0, y1, r = 0) => boxes.push(obb(x + a * cos(ry) + c * sin(ry), z - a * sin(ry) + c * cos(ry), ry + r, hx, hz, { y0, y1 }));
   const walk = (x, z, ry, a, c, hx, hz, y) => floors.push(obb(x + a * cos(ry) + c * sin(ry), z - a * sin(ry) + c * cos(ry), ry, hx, hz, { y }));
-
-  // ---- ground ----
-  const geo = new THREE.BufferGeometry(), p = new Float32Array(H.length * 3), uv = new Float32Array(H.length * 2), ix = []; for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) { const k = j * (NX + 1) + i; p.set([X0 + i * W / NX, H[k], Z0 + j * D / NZ], k * 3); uv.set([i / NX, 1 - j / NZ], k * 2); if (i < NX && j < NZ) ix.push(k, k + NX + 1, k + 1, k + 1, k + NX + 1, k + NX + 2); }
+  /** The ground mesh. cliff: two colours of bare earth on steep slopes. shore: the beach. wet: whether dark earth has puddles. Returns the clock of the foam along the beach. */
+  const land = (map, cliff = [[.30, .17, .085], [.42, .33, .25]], shore = [.80, .62, .33], wet = 1) => {
+    const geo = new THREE.BufferGeometry(), p = new Float32Array(H.length * 3), uv = new Float32Array(H.length * 2), ix = []; for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) { const k = j * (NX + 1) + i; p.set([X0 + i * W / NX, H[k], Z0 + j * D / NZ], k * 3); uv.set([i / NX, 1 - j / NZ], k * 2); if (i < NX && j < NZ) ix.push(k, k + NX + 1, k + 1, k + 1, k + NX + 1, k + NX + 2); }
   geo.setAttribute('position', new THREE.BufferAttribute(p, 3)); geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); geo.setIndex(ix); geo.computeVertexNormals();
+    const gm = new THREE.MeshLambertMaterial({ map }), sea = { value: 0 }, v3 = (c) => `vec3(${c.map(v => v.toFixed(3))})`; gm.onBeforeCompile = (s) => {
+    s.uniforms.det = { value: det }; s.uniforms.st = sea; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wP;varying vec3 wN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nwP=position;wN=normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 wP;varying vec3 wN;uniform sampler2D det;uniform float st;').replace('#include <map_fragment>', `#include <map_fragment>
+      vec3 n=normalize(wN);vec4 A=texture2D(det,wP.xz*.29),L=texture2D(det,wP.xz*.047+.3);vec4 K=texture2D(det,vec2(wP.x+wP.z,wP.y*1.3)*.17);vec3 g0=diffuseColor.rgb;
+      float cliff=smoothstep(.86,.74,n.y+(A.a-.5)*.12),dirt=smoothstep(-.05,.05,g0.r-g0.g+(A.r-.5)*.24),mud=dirt*smoothstep(.17,.09,g0.r)*${v3([wet]).slice(5, -1)};
+      vec3 gr=mix(g0,g0*vec3(1.35,1.06,.7),smoothstep(.45,.75,L.g))*(.42+1.15*A.r)*(.8+.4*L.r);
+      vec3 di=g0*mix(vec3(.45+1.1*A.g)*(.82+.36*L.b),vec3(.7+.5*A.b),mud)+mud*vec3(.02,.045,.09)*smoothstep(.5,.35,L.g);
+      vec3 sa=${v3(shore)}*(.66+.62*A.b)*(.86+.28*L.g);sa*=mix(1.,.62,smoothstep(.34,.12,wP.y-(${SEA.toFixed(1)})-(L.r-.5)*.2));
+      vec3 ro=mix(${v3(cliff[0])},${v3(cliff[1])},K.g)*(.5+.95*K.a)*(.8+.35*step(.5,fract(wP.y*.5+K.b*.4)));
+      diffuseColor.rgb=mix(gr,di,dirt);float sand=smoothstep(-4.70,-4.98,wP.y+(A.g-.5)*.35);diffuseColor.rgb=mix(diffuseColor.rgb,sa,sand);diffuseColor.rgb=mix(diffuseColor.rgb,ro,cliff*(1.-sand*.6));
+      float f=wP.y-(${SEA.toFixed(1)})-.10-.07*sin(st*.9+wP.x*.35+wP.z*.22);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.92,.98,1.),smoothstep(.09,.05,abs(f)));`);
+  }; gm.customProgramCacheKey = () => [cliff, shore, wet].join(); /* three.js would reuse the first island's shader */ const o = new THREE.Mesh(geo, gm); o.receiveShadow = true; o.castShadow = true; group.add(o); return sea;
+  };
+  /** Remembers what the painted map says the ground is made of. */
+  const read = (map) => { const px = map.image.width, d = map.image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, px, px).data; for (let j = 0; j < KN; j++) for (let i = 0; i < KN; i++) { const k = (j * px / KN * px + i * px / KN) * 4; kinds[j * KN + i] = d[k + 1] > d[k] + 8 ? 1 : d[k] < 104 && d[k] > d[k + 1] + 18 ? 2 : 0; } };
+  // barrels and crates
+  const barrel = (x, z, y = terrain(x, z), c = '#a3714a') => { const g = new THREE.LatheGeometry([[0, 0], [.27, 0], [.34, .22], [.36, .45], [.34, .68], [.27, .9], [0, .9]].map(a => new THREE.Vector2(...a)), 12); B.add('wood', g, at(x, y, z), c); for (const k of [.18, .72]) B.add('solid', new THREE.CylinderGeometry(.345, .345, .06, 12, 1, true), at(x, y + k, z), '#4b4f5c'); boxes.push({ x, z, hx: .34, R: .34, round: 1, y0: y - 1, y1: y + .9 }); };
+  const crate = (x, z, s, ry, y = terrain(x, z)) => { box3('wood', s, s, s, at(x, y + s / 2, z, ry), '#b98a5e', .9); for (const a of [-1, 1]) for (const b of [-1, 1]) { box3('solid', .1, s + .03, .1, at(x, y + s / 2, z, ry).multiply(at(a * s / 2, 0, b * s / 2)), BEAM); box3('solid', s + .03, .1, .1, at(x, y + s / 2, z, ry).multiply(at(0, a * (s / 2 - .02), b * s / 2)), BEAM); } boxes.push(obb(x, z, ry, s / 2, s / 2, { y0: y - 1, y1: y + s - .05 })); floors.push(obb(x, z, ry, s / 2, s / 2, { y: y + s })); };
+  function stack(x, z, ry, n, y) { const o = [[0, 0], [.85, .1], [.1, .85], [-.8, .2]]; for (let i = 0; i < n; i++) { const [a, b] = o[i], u = x + a * cos(ry) + b * sin(ry), v = z - a * sin(ry) + b * cos(ry); (i + floor(abs(x))) % 2 ? barrel(u, v, y) : crate(u, v, .75, ry + i, y); } }
+
+  const spot = (x, z) => { const h = terrain(x, z); if (h < SEA + .12 || steep(x, z, h) > .14 || boxes.some(b => abs(b.x - x) < b.R + .1 && abs(b.z - z) < b.R + .1) || floors.some(b => abs(b.x - x) < b.R && abs(b.z - z) < b.R)) return ''; return h < -4.85 ? 'sand' : ['dirt', 'grass', ''][painted(x, z)]; };
+  const fence = (pts, y0) => { for (let i = 0; i < pts.length - 1; i++) { const [a, b] = pts[i], [c, d] = pts[i + 1], n = max(1, Math.round(hypot(c - a, d - b) / 2.2)); for (let k = 0; k < n; k++) { const x0 = mix(a, c, k / n), z0 = mix(b, d, k / n), x1 = mix(a, c, (k + 1) / n), z1 = mix(b, d, (k + 1) / n), h0 = y0 ?? terrain(x0, z0), h1 = y0 ?? terrain(x1, z1), l = hypot(x1 - x0, z1 - z0), ry = Math.atan2(-(z1 - z0), x1 - x0), tilt = Math.atan2(h1 - h0, l); const post = (x, h, z, lean) => { B.add('solid', log(.088, .108, 1.25), at(x, h + .5, z, rnd() * 3, 0, lean), '#70492f'); B.add('solid', log(.02, .088, .09), at(x, h + 1.165, z, ry, 0, lean), '#855a3a'); }; post(x0, h0, z0, (rnd() - .5) * .08); if (k === n - 1) post(x1, h1, z1, 0); for (const q of [.5, .88]) B.add('solid', log(.048, .06, l + .24, 6), at((x0 + x1) / 2, (h0 + h1) / 2 + q + (rnd() - .5) * .03, (z0 + z1) / 2, ry, 0, tilt + PI / 2 + (rnd() - .5) * .03), '#855a3a'); boxes.push(obb((x0 + x1) / 2, (z0 + z1) / 2, ry, l / 2, .08, { y0: min(h0, h1) - .5, y1: max(h0, h1) + .95 })); } } };
+  const rock = (x, z, w, h, d, ry, c = '#4a4f5e', y = terrain(x, z), solidRock = true) => { const g = new THREE.IcosahedronGeometry(1, w > 2 ? 6 : 3), q = g.attributes.position; for (let i = 0; i < q.count; i++) { const a = q.getX(i), b = q.getY(i), e = q.getZ(i), n = .86 + .14 * sin(a * 4.1 + x) * cos(e * 3.7 + z) + .07 * sin(b * 7 + x * 3 + a * 2) - .1 * max(0, 1 - abs(sin(a * 3.3 + e * 2.7 + x) * 5)) + .035 * sin(a * 17 + b * 13) * cos(e * 15); q.setXYZ(i, Math.sign(a) * abs(a) ** .95 * n, Math.sign(b) * abs(b) ** .78 * n, Math.sign(e) * abs(e) ** .95 * n); } g.computeVertexNormals(); soften(g); B.add('rock', g, at(x, y, z, ry).multiply(new THREE.Matrix4().makeScale(w, h, d)), c); if (solidRock) boxes.push(obb(x, z, ry, w * .8, d * .8, { y0: y - h, y1: y + h * .82 })), floors.push(obb(x, z, ry, w * .72, d * .72, { y: y + h * .86, m: 'stone' })); };
+  const chest = (x, z, r, y = terrain(x, z)) => { const L = local(x, y, z, r); box3('wood', 1.1, .5, .7, L(0, .25, 0), '#b8323a'); B.add('wood', new THREE.CylinderGeometry(.35, .35, 1.1, 12, 1, false, 0, PI).rotateZ(PI / 2), L(0, .5, 0), '#b8323a'); for (const a of [-.5, 0, .5]) box3('solid', .09, .56, .74, L(a, .28, 0), '#dfe5ee'), B.add('solid', new THREE.CylinderGeometry(.375, .375, .09, 12, 1, false, 0, PI).rotateZ(PI / 2), L(a, .5, 0), '#dfe5ee'); box3('solid', .18, .22, .08, L(0, .48, .37), '#ffd15c'); boxes.push(obb(x, z, r, .55, .35, { y0: y, y1: y + .85 })); const l = glow(2.6, '#ffd98a', .5); l.position.set(x, y + .7, z); group.add(l); };
+  return { mats, box3, log, local, solid, walk, barrel, crate, stack, fence, rock, chest, spot, land, read };
+}
+
+export function buildIsland() {
+  const group = new THREE.Group(), B = new Batch(), sails = []; let seed = 5; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const { mats, box3, log, local, solid, walk, barrel, crate, stack, fence, rock, chest, spot, land, read } = kit(S0, B, group, rnd), beds = [], ivy = [];
+  // ---- ground ----
   const ROADS = [[4.6, [-15, -17, -20, -27, -34, -34, -44, -22, -50, -4, -50, 14, -42, 24]], [4.6, [17, -14, 27, -24, 37, -35, 45, -45]], [4.4, [20, 8, 28, 12, 38, 10]], [4.8, [-15, 16, -22, 24, -27, 33, -25, 56, -25, 60]], [4.2, [-25, 58, -36, 66, -36, 78, -25, 88, -13, 80, -13, 68, -25, 58]], [4.2, [-13, 68, 4, 66, 18, 64, 25, 60, 44, 37, 47, 24]], [3.6, [-22, -4, -29, 0]], [4, [-36, 66, -48, 58, -54, 48]], [3.6, [5, -21, 5, -30]], [3.4, [-15, -17, -13, -29]], [3.6, [27, -24, 34, -18]], [4.4, [-49, -3, -57, -5]]];
   const MUD = [[-26.5, 37, 1.9], [18.5, -16.5, 1.7], [-43, -19, 1.6], [24, 10.5, 1.5], [-24.5, 57, 2.1], [9, 65.4, 1.8], [-52.5, -4, 1.7], [-3, 21.6, 1.5]];
   const spots = [[-22, -38], [-37, -33], [-46, -30], [-52, -18], [-5, -42], [14, -43], [31, -41], [30, -9], [46, -24], [58, -30], [77, 6], [78, 14], [73, 21], [66, 29], [57, 33], [47, 33], [42, 24], [28, 36], [22, 33], [26, 27], [8, 38], [-6, 36], [-14, 33], [-49, 20], [-56, 16], [-54, 34], [-46, 45], [-60, 52], [-54, 62], [-46, 70], [-4, 56], [2, 80], [16, 56], [26, 70], [30, 52], [-32, 44], [-16, 50], [-44, 82], [0, -58], [-12, -55], [24, -52], [38, -50], [74, -22], [80, -2], [-28, -45], [-52, -30], [10, 48], [-62, 24], [20, 78], [-31, -14], [28, 5.5],
@@ -112,19 +150,7 @@ export function buildIsland() {
     const patch = (x, z, r, c, k = .55) => { const q = g.createRadialGradient(x, z, 0, x, z, r); q.addColorStop(0, c); q.addColorStop(k, c); q.addColorStop(1, c + '00'); g.fillStyle = q; g.beginPath(); for (let a = 0; a < 6.29; a += .2) { const s = r * (.86 + .14 * sin(a * 3 + x)); g.lineTo(x + cos(a) * s, z + sin(a) * s); } g.fill(); };
     for (const [x, z] of spots) patch(x, z, 1.9 + rnd() * .9, '#6d5230', .3); for (const [x, z, r] of MUD) patch(x, z, r, '#5e4022', .35);
     g.fillStyle = 'rgba(66,140,58,.35)'; g.beginPath(); g.arc(-3, 2, 13, 0, 7); g.fill();
-  });
-  const gm = new THREE.MeshLambertMaterial({ map }), sea = { value: 0 }; gm.onBeforeCompile = (s) => {
-    s.uniforms.det = { value: det }; s.uniforms.st = sea; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 wP;varying vec3 wN;').replace('#include <begin_vertex>', '#include <begin_vertex>\nwP=position;wN=normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 wP;varying vec3 wN;uniform sampler2D det;uniform float st;').replace('#include <map_fragment>', `#include <map_fragment>
-      vec3 n=normalize(wN);vec4 A=texture2D(det,wP.xz*.29),L=texture2D(det,wP.xz*.047+.3);vec4 K=texture2D(det,vec2(wP.x+wP.z,wP.y*1.3)*.17);vec3 g0=diffuseColor.rgb;
-      float cliff=smoothstep(.86,.74,n.y+(A.a-.5)*.12),dirt=smoothstep(-.05,.05,g0.r-g0.g+(A.r-.5)*.24),mud=dirt*smoothstep(.17,.09,g0.r);
-      vec3 gr=mix(g0,g0*vec3(1.35,1.06,.7),smoothstep(.45,.75,L.g))*(.42+1.15*A.r)*(.8+.4*L.r);
-      vec3 di=g0*mix(vec3(.45+1.1*A.g)*(.82+.36*L.b),vec3(.7+.5*A.b),mud)+mud*vec3(.02,.045,.09)*smoothstep(.5,.35,L.g);
-      vec3 sa=vec3(.80,.62,.33)*(.66+.62*A.b)*(.86+.28*L.g);sa*=mix(1.,.62,smoothstep(.34,.12,wP.y-(${SEA.toFixed(1)})-(L.r-.5)*.2));
-      vec3 ro=mix(vec3(.30,.17,.085),vec3(.42,.33,.25),K.g)*(.5+.95*K.a)*(.8+.35*step(.5,fract(wP.y*.5+K.b*.4)));
-      diffuseColor.rgb=mix(gr,di,dirt);float sand=smoothstep(-4.70,-4.98,wP.y+(A.g-.5)*.35);diffuseColor.rgb=mix(diffuseColor.rgb,sa,sand);diffuseColor.rgb=mix(diffuseColor.rgb,ro,cliff*(1.-sand*.6));
-      float f=wP.y-(${SEA.toFixed(1)})-.10-.07*sin(st*.9+wP.x*.35+wP.z*.22);diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.92,.98,1.),smoothstep(.09,.05,abs(f)));`);
-  }; const land = new THREE.Mesh(geo, gm); land.receiveShadow = true; land.castShadow = true; group.add(land);
+  }), sea = land(map);
 
   // ---- houses: stone ground floor you can walk into, timbered floors jettied out above it ----
   const windowAt = (L, x, y, z, r, w = .95, h = 1.25, lit = false) => { const M = (a, b, c, ww, hh, dd, k, col) => box3(k, ww, hh, dd, L(x + a * cos(r) + c * sin(r), y + b, z - a * sin(r) + c * cos(r), r), col); M(0, 0, .03, w + .26, h + .26, .1, 'solid', TIMBER); M(0, 0, .075, w, h, .04, 'glass', lit ? '#ffcf74' : '#3f8fd8'); M(0, 0, .1, .07, h, .05, 'solid', TIMBER); M(0, 0, .1, w, .06, .05, 'solid', TIMBER); M(-w * .2, h * .2, .1, w * .16, h * .4, .005, 'glass', lit ? '#fff0c0' : '#8fd0ff'); M(0, -h / 2 - .16, .12, w + .4, .1, .22, 'solid', BEAM); for (const s of [-1, 1]) M(s * (w / 2 + .3), 0, .05, .34, h + .12, .06, 'solid', '#6b4632'); };
@@ -162,14 +188,7 @@ export function buildIsland() {
     if (lean) { const q = w / 2 + 1.4; box3('roof', 3.5, .18, d * .8, L(q, 2.5, 0, 0, 0, -.36), RED, .42); for (const s of [-1, 1]) { box3('solid', .2, 2.1, .2, L(w / 2 + 2.7, 1, s * d * .36), TIMBER); solid(x, z, ry, w / 2 + 2.7, s * d * .36, .1, .1, y, y + 2); } stack(x + (w / 2 + 1.3) * cos(ry), z - (w / 2 + 1.3) * sin(ry), ry, 3); }
     const lamp = glow(2.4, '#ffa64a', .55); lamp.position.copy(V(front === 'open' ? 0 : dw / 2 + .5, 2.35, d / 2 + .3).applyMatrix4(L(0, 0, 0))); group.add(lamp); B.add('glass', new THREE.CylinderGeometry(.09, .09, .24, 6), at(...lamp.position.toArray()), '#ffd27a'); return L;
   }
-  // barrels and crates
-  const barrel = (x, z, y = terrain(x, z), c = '#a3714a') => { const g = new THREE.LatheGeometry([[0, 0], [.27, 0], [.34, .22], [.36, .45], [.34, .68], [.27, .9], [0, .9]].map(a => new THREE.Vector2(...a)), 12); B.add('wood', g, at(x, y, z), c); for (const k of [.18, .72]) B.add('solid', new THREE.CylinderGeometry(.345, .345, .06, 12, 1, true), at(x, y + k, z), '#4b4f5c'); boxes.push({ x, z, hx: .34, R: .34, round: 1, y0: y - 1, y1: y + .9 }); };
-  const crate = (x, z, s, ry, y = terrain(x, z)) => { box3('wood', s, s, s, at(x, y + s / 2, z, ry), '#b98a5e', .9); for (const a of [-1, 1]) for (const b of [-1, 1]) { box3('solid', .1, s + .03, .1, at(x, y + s / 2, z, ry).multiply(at(a * s / 2, 0, b * s / 2)), BEAM); box3('solid', s + .03, .1, .1, at(x, y + s / 2, z, ry).multiply(at(0, a * (s / 2 - .02), b * s / 2)), BEAM); } boxes.push(obb(x, z, ry, s / 2, s / 2, { y0: y - 1, y1: y + s - .05 })); floors.push(obb(x, z, ry, s / 2, s / 2, { y: y + s })); };
-  function stack(x, z, ry, n, y) { const o = [[0, 0], [.85, .1], [.1, .85], [-.8, .2]]; for (let i = 0; i < n; i++) { const [a, b] = o[i], u = x + a * cos(ry) + b * sin(ry), v = z - a * sin(ry) + b * cos(ry); (i + floor(abs(x))) % 2 ? barrel(u, v, y) : crate(u, v, .75, ry + i, y); } }
-
-  for (const [x, z] of spots) boxes.push({ x, z, hx: .42, R: .42, round: 1, y0: -9, y1: 6 });
-  { const d = map.image.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, px, px).data; for (let j = 0; j < KN; j++) for (let i = 0; i < KN; i++) { const k = (j * 2 * px + i * 2) * 4; kinds[j * KN + i] = d[k + 1] > d[k] + 8 ? 1 : d[k] < 104 && d[k] > d[k + 1] + 18 ? 2 : 0; } }
-  const spot = (x, z) => { const h = terrain(x, z); if (h < SEA + .12 || steep(x, z, h) > .14 || boxes.some(b => abs(b.x - x) < b.R + .1 && abs(b.z - z) < b.R + .1) || floors.some(b => abs(b.x - x) < b.R && abs(b.z - z) < b.R)) return ''; return h < -4.85 ? 'sand' : ['dirt', 'grass', ''][painted(x, z)]; };
+  for (const [x, z] of spots) boxes.push({ x, z, hx: .42, R: .42, round: 1, y0: -9, y1: 6 }); read(map);
   const face = (x, z) => Math.atan2(-x, -z); // turn a front towards the green
   house(-13, -36, face(-13, -36), { w: 9.5, d: 7.5, n: 2, roof: GREEN }); house(5, -36, .05, { w: 9, d: 7, n: 1, wall: PEACH, jet: 1.1 }); house(22, -33, -.55, { w: 10.5, d: 8, n: 2, wall: PEACH, roof: GREEN, lean: 0 }); house(39, -17, -1.05, { w: 11, d: 8, n: 2, lean: 1 });
   house(-39, 1, PI / 2, { w: 17, d: 8, n: 1 }); house(50, -36, -.5, { w: 9, d: 7, n: 1, roof: GREEN }); house(-3, -50, .1, { w: 8, d: 6.5, n: 1 }); house(66, -20, -.2, { w: 13, d: 7, n: 1, wall: PEACH });
@@ -193,7 +212,6 @@ export function buildIsland() {
   windmill(-29, -27, .75); windmill(36, 31, -2.3); windmill(8, 71, -.5, 1.05); windmill(76, -8, -1.3, .9);
 
   // ---- fences ----
-  const fence = (pts, y0) => { for (let i = 0; i < pts.length - 1; i++) { const [a, b] = pts[i], [c, d] = pts[i + 1], n = max(1, Math.round(hypot(c - a, d - b) / 2.2)); for (let k = 0; k < n; k++) { const x0 = mix(a, c, k / n), z0 = mix(b, d, k / n), x1 = mix(a, c, (k + 1) / n), z1 = mix(b, d, (k + 1) / n), h0 = y0 ?? terrain(x0, z0), h1 = y0 ?? terrain(x1, z1), l = hypot(x1 - x0, z1 - z0), ry = Math.atan2(-(z1 - z0), x1 - x0), tilt = Math.atan2(h1 - h0, l); const post = (x, h, z, lean) => { B.add('solid', log(.088, .108, 1.25), at(x, h + .5, z, rnd() * 3, 0, lean), '#70492f'); B.add('solid', log(.02, .088, .09), at(x, h + 1.165, z, ry, 0, lean), '#855a3a'); }; post(x0, h0, z0, (rnd() - .5) * .08); if (k === n - 1) post(x1, h1, z1, 0); for (const q of [.5, .88]) B.add('solid', log(.048, .06, l + .24, 6), at((x0 + x1) / 2, (h0 + h1) / 2 + q + (rnd() - .5) * .03, (z0 + z1) / 2, ry, 0, tilt + PI / 2 + (rnd() - .5) * .03), '#855a3a'); boxes.push(obb((x0 + x1) / 2, (z0 + z1) / 2, ry, l / 2, .08, { y0: min(h0, h1) - .5, y1: max(h0, h1) + .95 })); } } };
   const ringF = (x, z, r, a, b, n) => Array.from({ length: n + 1 }, (_, i) => { const t = mix(a, b, i / n); return [x + cos(t) * r, z + sin(t) * r]; });
   const [E, F] = ARENAS; fence(ringF(E.x, E.z, 21.5, -2.72, -.2, 14)); fence(ringF(E.x, E.z, 21.5, .1, 1.75, 9)); fence(ringF(E.x, E.z, 21.5, 2.25, 2.82, 4)); fence(ringF(F.x, F.z, 21.5, .3, 5.95, 48)); fence([[24, -20], [30, -27.4]]); fence([[13.5, -22], [18, -26]]); fence([[-46, -8], [-46, 10]]);
   for (let a = -3.35, run = []; ; a += .055) { // along the cliff edge, wherever the land really ends
@@ -207,21 +225,18 @@ export function buildIsland() {
   for (const [x, z] of [[-50, 91.4], [-42, 92.6], [-17.5, 92.4], [-44.7, 116.6], [-11, 116.8], [-10.5, 104]]) stack(x, z, 0, 3, DY); for (const x of [-46, -40, -15, -9, -31, -25]) { B.add('wood', new THREE.CylinderGeometry(.22, .26, 2.4, 8), at(x, DY + .6, 118.4), '#6b4630'); const l = glow(2.2, '#ffa64a', .5); l.position.set(x, DY + 2.05, 118.4); group.add(l); B.add('glass', new THREE.CylinderGeometry(.1, .1, .26, 6), at(x, DY + 1.95, 118.4), '#ffd27a'); }
 
   // ---- rocks ----
-  const rock = (x, z, w, h, d, ry, c = '#4a4f5e', y = terrain(x, z), solidRock = true) => { const g = new THREE.IcosahedronGeometry(1, w > 2 ? 6 : 3), q = g.attributes.position; for (let i = 0; i < q.count; i++) { const a = q.getX(i), b = q.getY(i), e = q.getZ(i), n = .86 + .14 * sin(a * 4.1 + x) * cos(e * 3.7 + z) + .07 * sin(b * 7 + x * 3 + a * 2) - .1 * max(0, 1 - abs(sin(a * 3.3 + e * 2.7 + x) * 5)) + .035 * sin(a * 17 + b * 13) * cos(e * 15); q.setXYZ(i, Math.sign(a) * abs(a) ** .95 * n, Math.sign(b) * abs(b) ** .78 * n, Math.sign(e) * abs(e) ** .95 * n); } g.computeVertexNormals(); soften(g); B.add('rock', g, at(x, y, z, ry).multiply(new THREE.Matrix4().makeScale(w, h, d)), c); if (solidRock) boxes.push(obb(x, z, ry, w * .8, d * .8, { y0: y - h, y1: y + h * .82 })), floors.push(obb(x, z, ry, w * .72, d * .72, { y: y + h * .86, m: 'stone' })); };
   rock(31, 20, 3.6, 2.7, 2.8, .4, '#5a6175'); for (const [x, z, w, h, d] of [[-52, 28, 5, 3.2, 4], [-10, 42, 5, 2, 3.4], [-2, 46, 4, 1.6, 3], [16, 44, 5, 2.4, 3], [-40, 48, 4, 2.2, 3], [-60, 44, 4, 2.6, 3], [-66, 30, 4, 2, 4], [36, 62, 5, 1.8, 3.4], [-48, 76, 3, 1.3, 2], [30, 74, 3.4, 1.5, 2.6], [-38, -44, 3.5, 1.4, 2.4], [12, -61, 3, 1.5, 2], [72, 28, 2.6, 1, 2], [62, -38, 2.6, 1.4, 2]]) rock(x, z, w, h, d, x * .7);
   for (const [x, z] of [[-9, -23.5], [24.5, 3], [-24, -9], [13, 24], [-30, 62], [-6, 62], [48, 24], [66, 15], [40, -40]]) rock(x, z, .8 + rnd() * .5, .35 + rnd() * .2, .7, rnd() * 3, '#5a6072', undefined, false);
   // the blue gateway beside the quest giver
   for (const s of [-1, 1]) box3('glass', .22, 3.4, .22, at(31, 0, 20.4, -2.2).multiply(at(s * 1.15, 3.6, 0, 0, 0, s * .22)), '#39b8ff'); box3('glass', 1.7, .24, .24, at(31, 5.25, 20.4, -2.2), '#b8f0ff'); box3('solid', 1, .5, .4, at(31, 5.7, 20.4, -2.2), '#c8343a'); { const l = glow(6, '#2f9dff', .5); l.position.set(31, 4, 20.4); group.add(l); }
-  // treasure chests
-  for (const [x, z, r] of [[10.8, -31.4, .3], [-46.8, 40.5, 1.9]]) { const y = terrain(x, z), L = local(x, y, z, r); box3('wood', 1.1, .5, .7, L(0, .25, 0), '#b8323a'); B.add('wood', new THREE.CylinderGeometry(.35, .35, 1.1, 12, 1, false, 0, PI).rotateZ(PI / 2), L(0, .5, 0), '#b8323a'); for (const a of [-.5, 0, .5]) box3('solid', .09, .56, .74, L(a, .28, 0), '#dfe5ee'), B.add('solid', new THREE.CylinderGeometry(.375, .375, .09, 12, 1, false, 0, PI).rotateZ(PI / 2), L(a, .5, 0), '#dfe5ee'); box3('solid', .18, .22, .08, L(0, .48, .37), '#ffd15c'); boxes.push(obb(x, z, r, .55, .35, { y0: y, y1: y + .85 })); const l = glow(2.6, '#ffd98a', .5); l.position.set(x, y + .7, z); group.add(l); }
+  chest(10.8, -31.4, .3); chest(-46.8, 40.5, 1.9);
 
   const nature = growNature({ group, area: [X0, Z0, W, D], terrain, trees: spots, spot, free: (x, z, r) => hypot(x, z) > 9 && !boxes.some(b => abs(b.x - x) < b.R + r && abs(b.z - z) < b.R + r), beds, ivy });
 
   // ---- far away: a white city and pale peaks on the horizon ----
-  const far = new Batch(), hz = '#8fb6e8'; for (let i = 0; i < 46; i++) { const a = 1.95 + (rnd() - .5) * .34, r = 330, h = 6 + rnd() * 16 * (1 - abs(a - 1.95) * 4), x = cos(a) * r, z = sin(a) * r; const c = i % 2 ? hz : '#b9d6f5', q = 2 + rnd() * 2.6; far.add('glass', new THREE.CylinderGeometry(q, q, h, 8), at(x, SEA + h / 2, z), c); far.add('glass', i % 3 ? new THREE.SphereGeometry(q * 1.1, 8, 5) : new THREE.ConeGeometry(q * 1.2, q * 3, 8), at(x, SEA + h + (i % 3 ? 0 : q * 1.4), z), c); } for (const [a, n] of [[-1.2, 7], [-.1, 5], [3.6, 6]]) for (let i = 0; i < n; i++) { const b = a + (i - n / 2) * .035, h = 9 + rnd() * 18; far.add('glass', new THREE.ConeGeometry(8 + rnd() * 6, h, 5), at(cos(b) * 340, SEA + h / 2 - 1, sin(b) * 340, i), i % 2 ? '#5f8fd0' : '#7fabdf'); } const fg = new THREE.Group(); far.build(mats, fg); fg.children.forEach(m => { m.castShadow = false; }); group.add(fg);
+  const far = new Batch(), hz = '#8fb6e8'; for (let i = 0; i < 46; i++) { const a = 1.95 + (rnd() - .5) * .34, r = 330, h = 6 + rnd() * 16 * (1 - abs(a - 1.95) * 4), x = cos(a) * r, z = sin(a) * r; const c = i % 2 ? hz : '#b9d6f5', q = 2 + rnd() * 2.6; far.add('glass', new THREE.CylinderGeometry(q, q, h, 8), at(x, SEA + h / 2, z), c); far.add('glass', i % 3 ? new THREE.SphereGeometry(q * 1.1, 8, 5) : new THREE.ConeGeometry(q * 1.2, q * 3, 8), at(x, SEA + h + (i % 3 ? 0 : q * 1.4), z), c); } for (const [a, n] of [[-1.2, 7], [-.1, 5], [3.6, 6]]) for (let i = 0; i < n; i++) { const b = a + (i - n / 2) * .035, h = 9 + rnd() * 18; far.add('glass', new THREE.ConeGeometry(8 + rnd() * 6, h, 5), at(cos(b) * 340, SEA + h / 2 - 1, sin(b) * 340, i), i % 2 ? '#5f8fd0' : '#7fabdf'); } const fg = new THREE.Group(); far.build(mats, fg); fg.children.forEach(m => { m.castShadow = false; });
   B.build(mats, group);
 
   group.traverse(o => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } }); sails.forEach(s => s.children.forEach(c => { c.matrixAutoUpdate = true; }));
-  const shore = []; for (let z = Z0 + 2; z < Z0 + D - 2; z += 2.5) for (let x = X0 + 2; x < X0 + W - 2; x += 2.5) if (terrain(x, z) > SEA !== terrain(x + 2.5, z) > SEA || terrain(x, z) > SEA !== terrain(x, z + 2.5) > SEA) shore.push([x, z]);
-  return { group, shore, trees: spots, update(dt, t, p) { sea.value = t; nature.update(t, p); sails.forEach((s, i) => { s.children.forEach(c => { c.rotation.z -= dt * (.32 + i * .04); }); }); } };
+  return { group, far: fg, shore: shoreline(S0), shoreMap: shoreMap(S0), trees: spots, spawn: [0, 0, 0], mid: [0, 0], ship: [-74, 128, 2.6], light: [0, 20, -118, 105, 112, -105], update(dt, t, p) { sea.value = t; nature.update(t, p); sails.forEach((s, i) => { s.children.forEach(c => { c.rotation.z -= dt * (.32 + i * .04); }); }); } };
 }

@@ -5,7 +5,8 @@ import * as THREE from 'three';
 const { sin, cos, PI, abs, min, max, hypot } = Math;
 const ss = (a, b, x) => { const t = min(1, max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, mix = (a, b, t) => a + (b - a) * t;
 const SIDES = [['R', 1], ['L', -1]];
-export const ARM = [.255, .235], LEG = [.41, .4], EYE = 1.565, REST_ARM = .6;
+const PERSON = [.255, .235];
+export const ARM = PERSON, LEG = [.41, .4], EYE = 1.565, REST_ARM = .6;
 
 // lid: how closed, brow: tilt, y: brow height, m: mouth ('line' bends by d)
 const FACES = { Grin: { lid: .1, brow: .12, y: 6, m: 'grin' }, Calm: { lid: .3, brow: 0, y: 0, d: 5 }, Fierce: { lid: .34, brow: .42, y: -12, d: -9 }, Gentle: { lid: .04, brow: -.16, y: 12, d: 20, w: 42 }, Wink: { lid: .06, brow: .02, y: 10, m: 'smile' }, Smirk: { lid: .28, brow: .16, y: 4, m: 'smirk' }, Shocked: { lid: -.06, brow: -.12, y: 26, m: 'o' }, Furious: { lid: .3, brow: .55, y: -16, m: 'teeth' }, Fangs: { lid: .2, brow: .3, y: -4, m: 'fangs' }, Cheeky: { lid: .08, brow: -.05, y: 12, m: 'tongue' }, Sleepy: { lid: .52, brow: -.1, y: 6, d: 3 }, Sad: { lid: .22, brow: -.42, y: 4, d: -16 }, Happy: { lid: .1, brow: -.1, y: 14, m: 'grin', shut: true }, Scarred: { lid: .3, brow: .2, y: -4, d: 2, scar: true }, Pout: { lid: .16, brow: .2, y: 2, d: -8, w: 20 } };
@@ -47,7 +48,8 @@ export function loadLook() { try { return cleanLook(JSON.parse(localStorage.getI
 export function saveLook(l) { try { localStorage.setItem(KEY, JSON.stringify(l)); } catch (e) { console.warn('Look could not be saved on this device', e); } }
 
 // name, parent, rest position in model space, rest rotation around Z
-function skeleton(B) {
+/** B: { sh, hip } widths of shoulders and hips, and the lengths of both arm bones when they are not a person's. */
+export function skeleton({ arm: ARM = PERSON, ...B }) {
   const J = [['hips', null, 0, .92, 0], ['spine', 'hips', 0, 1.04, 0], ['chest', 'spine', 0, 1.18, 0], ['neck', 'chest', 0, 1.395, .004], ['head', 'neck', 0, 1.455, 0], ['hair', 'head', 0, 1.6, .02], ['tail', 'head', 0, 1.62, .1], ['cloth', 'hips', 0, .98, 0]];
   for (const [n, s] of SIDES) {
     const sx = .158 * B.sh, a = s * REST_ARM, at = (y, x = 0, z = 0) => [s * sx + x * cos(a) - y * sin(a), 1.335 + x * sin(a) + y * cos(a), z];
@@ -363,7 +365,7 @@ function build(look, sheet) {
   return { bones, ink: [TRIM, skin], body: b.geometry(), skin: G, maps: [paintSkin(look, sheet, false), paintSkin(look, sheet, true)] };
 }
 
-const ramp = new THREE.DataTexture(new Uint8Array([120, 175, 235, 255]), 4, 1, THREE.RedFormat); ramp.magFilter = ramp.minFilter = THREE.NearestFilter; ramp.needsUpdate = true;
+export const ramp = new THREE.DataTexture(new Uint8Array([120, 175, 235, 255]), 4, 1, THREE.RedFormat); ramp.magFilter = ramp.minFilter = THREE.NearestFilter; ramp.needsUpdate = true;
 /* What the vertex colours cannot show, worked out per pixel from the resting pose, so it moves with the cloth: weave, creases and stitched hems, hair strands, leather grain. key: a private lamp (world direction, strength) for the wardrobe's preview. */
 const detail = (m, key, ink = ['#fff', '#fff']) => { m.onBeforeCompile = (s) => {
   s.uniforms.key = key; s.uniforms.ink = { value: new THREE.Color(ink[0]) }; s.uniforms.hide = { value: new THREE.Color(ink[1]) }; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 rP;varying vec2 mt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nrP=position;mt=uv;');

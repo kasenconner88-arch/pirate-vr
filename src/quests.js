@@ -1,5 +1,7 @@
 import { ENEMIES, ITEMS, QUESTS } from './data.js';
 // One quest at a time. Enemies carry a type and remember who hurt them, so kills count whoever respawns when.
+/** '6 Monkeys', but '1 The Gorilla King' is just his name. */
+export const foes = (q) => q.count > 1 ? `${q.count} ${ENEMIES[q.enemy].name}s` : ENEMIES[q.enemy].name;
 export class Quests {
   constructor(progress) { this.p = progress; }
   get active() { const q = this.p.s.quest; return q && { ...QUESTS[q.id], id: q.id, done: q.count }; }

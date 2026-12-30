@@ -1,4 +1,4 @@
-import { ITEMS, STATS, QUESTS, UNLOCKS } from './data.js';
+import { ITEMS, STATS, QUESTS, UNLOCKS, ISLES, FRUITS, ROLL, TITLES } from './data.js';
 // The player's level, stats, money, belongings and settings. Pure rules and one JSON save: nothing here draws or knows about VR.
 const KEY = 'pirate-vr.progress.v2', { floor, max, min, round } = Math;
 export const POINTS = 3, SLOTS = { melee: 'melee', sword: 'sword', accessory: 'accessory' };
@@ -6,17 +6,20 @@ export const POINTS = 3, SLOTS = { melee: 'melee', sword: 'sword', accessory: 'a
 export const required = (level) => { const n = level - 1; return round(25 + 15 * n + 3.2 * n * n); };
 /** Mastery exp needed to leave a mastery level: about 20 bandits to reach 20, 90 to reach 50, 180 to reach 75. */
 export const masteryNeed = (level) => 6 + .6 * level;
-const fresh = () => ({ v: 3, level: 1, exp: 0, cash: 0, points: 0, stats: { melee: 0, defense: 0, sword: 0 }, items: { combat: 1 }, mastery: {}, equipped: { melee: 'combat', sword: null, accessory: null }, quest: null, boostUntil: 0, settings: { music: 2, sounds: 3, turn: 1, punch: 1 } });
+const fresh = () => ({ v: 3, level: 1, exp: 0, cash: 0, points: 0, stats: { melee: 0, defense: 0, sword: 0 }, items: { combat: 1 }, mastery: {}, equipped: { melee: 'combat', sword: null, accessory: null }, quest: null, boostUntil: 0, isle: 'rookie', rollAt: 0, titles: {}, title: null, settings: { music: 2, sounds: 3, turn: 1, punch: 1 } });
 const whole = (v, d = 0, top = 1e15) => Number.isFinite(v) ? min(top, max(0, floor(v))) : d;
 /** Turns anything read from storage into a valid state, so a damaged or older save never breaks the game. */
 export function clean(raw) {
-  const s = fresh(), r = raw && typeof raw === 'object' ? raw : {}; s.level = max(1, whole(r.level, 1, 4000)); s.exp = min(required(s.level) - 1, whole(r.exp)); s.cash = whole(r.cash); s.points = whole(r.points); s.boostUntil = whole(r.boostUntil);
+  const s = fresh(), r = raw && typeof raw === 'object' ? raw : {}; s.level = max(1, whole(r.level, 1, 4000)); s.exp = min(required(s.level) - 1, whole(r.exp)); s.cash = whole(r.cash); s.points = whole(r.points); s.boostUntil = whole(r.boostUntil); s.rollAt = min(whole(r.rollAt), Date.now() + ROLL.wait * 36e5); /* a wrong clock never locks you out for longer than one wait */
+  if (typeof r.isle === 'string' && Object.hasOwn(ISLES, r.isle)) s.isle = r.isle; for (const t in TITLES) if (r.titles?.[t]) s.titles[t] = 1; if (s.titles[r.title]) s.title = String(r.title);
   for (const k in STATS) s.stats[k] = whole(r.stats?.[k]); s.stats.melee += whole(r.stats?.fruit); /* Fruit was a stat of its own once */ for (const k in s.settings) s.settings[k] = whole(r.settings?.[k], s.settings[k], 3);
   for (const id in ITEMS) { const n = whole(r.items?.[id], 0, ITEMS[id].kind === 'item' ? 9999 : 1); if (n) s.items[id] = n; if (ITEMS[id].kind === 'melee' && r.mastery?.[id]) s.mastery[id] = whole(r.mastery[id]); }
   if (r.v !== 3) { delete s.items.cutlass; for (const [id, paid] of [['saltsteel', 1200], ['nightwave', 6000]]) if (r.items?.[id]) s.cash += paid; } // the cutlass is sold now, and swords that left the game are paid back
   for (const k in SLOTS) { const id = r.equipped?.[k]; if (id === null && k !== 'melee') s.equipped[k] = null; else if (typeof id === 'string' && Object.hasOwn(ITEMS, id) && ITEMS[id].kind === k && s.items[id]) s.equipped[k] = id; }
   if (typeof r.quest?.id === 'string' && Object.hasOwn(QUESTS, r.quest.id)) s.quest = { id: r.quest.id, count: whole(r.quest.count, 0, QUESTS[r.quest.id].count - 1) }; return s;
 }
+/** Each fruit and its chance at the Fruit Gambler: rarities by weight, fruits of one rarity equally. */
+export function odds() { const by = {}; for (const id of FRUITS) (by[ITEMS[id].rarity] ||= []).push(id); const all = Object.keys(by).reduce((n, r) => n + ROLL.weights[r], 0); return FRUITS.map(id => [id, ROLL.weights[ITEMS[id].rarity] / all / by[ITEMS[id].rarity].length]).sort((a, b) => b[1] - a[1]); }
 export class Progress {
   constructor() { try { localStorage.removeItem('pirate-vr.progress.v1'); } catch { /* nothing to clear */ } /* the old, faster levels: everyone starts again */ let raw = null; try { raw = JSON.parse(localStorage.getItem(KEY)); } catch { /* start fresh */ } this.s = clean(raw); this.heard = []; }
   /** fn(event, detail): 'change' after every change, plus 'level' { level, points }, 'mastery' { id, level, moves }, 'unlock' (island), 'gain', 'equip', 'quest', 'done'. */
@@ -42,6 +45,16 @@ export class Progress {
   train(exp) { const id = this.s.equipped.melee, was = this.mastery(id); this.s.mastery[id] = (this.s.mastery[id] || 0) + exp; const now = this.mastery(id); if (now > was) this.tell('mastery', { id, level: now, moves: ITEMS[id].abilities.filter(a => a.mastery > was && a.mastery <= now).map(a => a.name) }); this.save(); }
   spend(stat, n = 1) { n = min(n, this.s.points); if (!Object.hasOwn(STATS, stat) || !(n > 0)) return false; this.s.points -= n; this.s.stats[stat] += n; this.save(); return true; }
   boost(seconds) { this.s.boostUntil = max(Date.now(), this.s.boostUntil) + seconds * 1000; this.save(); }
+  // ---- the Fruit Gambler ----
+  get rollPrice() { return ROLL.base + ROLL.step * (min(ROLL.top, this.s.level) - 1); }
+  /** Pays for one roll. Returns { id } of the fruit, or { no } with the reason why not. */
+  roll(sea = 1, luck = Math.random, now = Date.now()) {
+    const s = this.s, price = this.rollPrice; if (s.level < ROLL.level) return { no: `Come back at level ${ROLL.level}` }; if (now < s.rollAt) return { no: 'Not yet. One roll every two hours' }; if (s.cash < price) return { no: 'Not enough money' };
+    s.cash -= price; s.rollAt = now + ROLL.wait * 36e5; let x = luck(), id; for (const [k, chance] of odds()) { id = k; if ((x -= chance) < 0) break; } this.save(); this.award(132); if (sea > 1 && ITEMS[id].price >= 1e6) this.award(133); return { id };
+  }
+  /** Whoever has eaten a fruit can never swim again, whether its power is switched on or not. */
+  get cursed() { return FRUITS.some(id => this.has(id)); }
+  award(t) { if (this.s.titles[t]) return; this.s.titles[t] = 1; this.s.title = String(t); this.tell('title', t); this.save(); }
   // ---- belongings ----
   has(id) { return this.s.items[id] || 0; }
   add(id, n = 1) { this.s.items[id] = ITEMS[id].kind === 'item' ? this.has(id) + n : 1; this.save(); }

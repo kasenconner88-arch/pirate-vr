@@ -49,19 +49,23 @@ if(n.y>0.){float a=atan(n.x,-n.z)*.63662;float k=texture2D(puffs,vec2(a+t*.0022,
 c+=c*flash*2.2*smoothstep(.2,-.8,n.x)*vec3(.8,.95,1.2);gl_FragColor=vec4(c,1.);}` }));
   m.renderOrder = -10; m.frustumCulled = false; return m;
 }
+/** White words floating in the air, one size of [text, y, pixels] per line. */
+export function banner(w) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: canvasTex(1024, 320, () => {}), transparent: true, depthWrite: false })); m.scale.set(w, w * .3125, 1); m.visible = false; m.write = (...lines) => { const key = lines.join(); if (key === m.key) return; m.key = key; const t = m.material.map, g = t.image.getContext('2d'); g.clearRect(0, 0, 1024, 320); g.textAlign = 'center'; g.lineJoin = 'round'; g.lineWidth = 14; g.strokeStyle = '#0b0a10'; g.fillStyle = '#fff'; for (const [s, y, z] of lines) { g.font = `700 ${z}px "Barlow Semi Condensed"`; g.strokeText(s, 512, y, 1000); g.fillText(s, 512, y, 1000); } t.needsUpdate = true; }; return m; }
 /** shore: { map, area } terrain heights, so the water clears and foams towards a beach. */
 export function makeOcean(map, level, bright = 0, shore = null) {
   const geo = new THREE.PlaneGeometry(780, 780, 39, 39).rotateX(-Math.PI / 2);
-  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: { map: { value: map }, t: { value: 0 }, bright: { value: bright }, sm: { value: shore?.map }, sa: { value: new THREE.Vector4(...(shore?.area || [0, 0, 1, 1])) } }, transparent: !!shore, defines: shore ? { SHORE: level.toFixed(2) } : {},
+  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms: { map: { value: map }, t: { value: 0 }, bright: { value: bright }, pond: { value: new THREE.Vector3() }, sm: { value: shore?.map }, sa: { value: new THREE.Vector4(...(shore?.area || [0, 0, 1, 1])) } }, transparent: !!shore, defines: shore ? { SHORE: level.toFixed(2) } : {},
     vertexShader: 'varying vec3 w;void main(){vec4 p=modelMatrix*vec4(position,1.);w=p.xyz;gl_Position=projectionMatrix*viewMatrix*p;}',
     fragmentShader: `varying vec3 w;uniform sampler2D map;uniform float t;${DIR}
 vec2 wv(vec2 p,vec2 d,float k,float s,float a){float f=dot(p,d)*k+t*s;return d*a*(cos(f)+.35*cos(2.*f+1.3));}
-uniform sampler2D sm;uniform vec4 sa;uniform float bright;vec2 cell(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=vec2(x,y);vec2 o=fract(sin(vec2(dot(i+g,vec2(127.1,311.7)),dot(i+g,vec2(269.5,183.3))))*43758.5453);float d=length(g+.5+.42*sin(t*.35+6.283*o)-f);if(d<a){b=a;a=d;}else b=min(b,d);}return vec2(a,b);}
+uniform sampler2D sm;uniform vec4 sa;uniform vec3 pond;uniform float bright;vec2 cell(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=vec2(x,y);vec2 o=fract(sin(vec2(dot(i+g,vec2(127.1,311.7)),dot(i+g,vec2(269.5,183.3))))*43758.5453);float d=length(g+.5+.42*sin(t*.35+6.283*o)-f);if(d<a){b=a;a=d;}else b=min(b,d);}return vec2(a,b);}
 void main(){vec3 v=w-cameraPosition;float L=length(v);if(bright>1.5){ // drawn, cartoon water: flat blue with drifting white foam lines
 vec2 q=w.xz*.052+vec2(sin(w.z*.05+t*.12),cos(w.x*.06+t*.1))*.35;vec2 e=cell(q);float ln=smoothstep(.055,.03+.02*smoothstep(40.,200.,L),e.y-e.x)*smoothstep(330.,60.,L);
-vec3 u=v/L;vec3 c=mix(vec3(.04,.30,.62),vec3(.10,.46,.82),smoothstep(.2,.75,e.x));c=mix(c,vec3(.20,.56,.90),smoothstep(50.,300.,L)*.6);c=mix(c,vec3(.72,.92,1.),ln*.85);vec3 z=texture2D(map,skyUv(normalize(vec3(u.x,.012,u.z)))).rgb;c=mix(c,z,smoothstep(180.,390.,L));float al=1.;
+vec3 u=v/L;vec3 c=mix(vec3(.04,.30,.62),vec3(.10,.46,.82),smoothstep(.2,.75,e.x));c=mix(c,vec3(.20,.56,.90),smoothstep(50.,300.,L)*.6);c=mix(c,vec3(.72,.92,1.),ln*.85);if(pond.z>0.)c=mix(c,vec3(.13,.17,.62)+.05*sin(w.x*.4+w.z*.3+t*.7),step(length(w.xz-pond.xy),pond.z)); // still, deep blue water
+vec3 z=texture2D(map,skyUv(normalize(vec3(u.x,.012,u.z)))).rgb;c=mix(c,z,smoothstep(180.,390.,L));float al=1.;
 #ifdef SHORE
-vec2 du=(w.xz-sa.xy)/sa.zw;if(du.x>0.&&du.x<1.&&du.y>0.&&du.y<1.){float dp=SHORE-(texture2D(sm,du).r*12.-11.);c=mix(c,vec3(.13,.66,.76),smoothstep(3.,.2,dp)*.62);float wb=sin(w.x*.55+t*.2)*.55+sin(w.z*.47-t*.17)*.55;float fo=smoothstep(.80,.97,sin(dp*4.6+t*.85+wb))*smoothstep(1.5,.3,dp)*.75+smoothstep(.16+.05*sin(t*1.3+wb*3.),.04,dp)*.8;c=mix(c,vec3(.93,.99,1.),clamp(fo,0.,.9));al=mix(.38,1.,smoothstep(.05,1.7,dp));al=max(al,fo*.9);}
+vec2 du=(w.xz-sa.xy)/sa.zw;if(du.x>0.&&du.x<1.&&du.y>0.&&du.y<1.){float hh=texture2D(sm,du).r,dp=SHORE-(hh*12.-11.),sl=smoothstep(.1,.35,12.*(abs(texture2D(sm,du+vec2(2./sa.z,0.)).r-hh)+abs(texture2D(sm,du+vec2(0.,2./sa.w)).r-hh))); // waves break on slopes, not on flats
+c=mix(c,vec3(.13,.66,.76),smoothstep(3.,.2,dp)*.62);float wb=sin(w.x*.55+t*.2)*.55+sin(w.z*.47-t*.17)*.55;float fo=smoothstep(.80,.97,sin(dp*4.6+t*.85+wb))*smoothstep(1.5,.3,dp)*.75*sl+smoothstep(.16+.05*sin(t*1.3+wb*3.),.04,dp)*.8;c=mix(c,vec3(.93,.99,1.),clamp(fo,0.,.9));al=mix(.38,1.,smoothstep(.05,1.7,dp));al=max(al,fo*.9);}
 #endif
 gl_FragColor=vec4(c,al);return;}v/=L;vec2 p=w.xz+vec2(sin(w.z*.21+t*.3),cos(w.x*.17+t*.25))*.7;float far=1./(1.+L*.022);
 vec2 g=wv(p,vec2(.8,.6),.32,.7,.13)+wv(p,vec2(-.5,.86),.55,.95,.11)+wv(p,vec2(.2,-.98),1.1,1.4,.09)+(wv(p,vec2(.93,-.36),2.3,2.,.08)+wv(p,vec2(-.7,-.7),4.1,2.7,.06))*far;

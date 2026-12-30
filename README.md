@@ -4,7 +4,8 @@ A WebXR game for Meta Quest. It is a static site with no build step: host the fo
 
 - `src/faction.js` saves the player's faction. The rest of the game should read `factions.current` and use `factions.onChange(fn)`.
 - `src/selection.js` is the faction selection screen.
-- `src/world.js` is Rookie Island in play: walking, jumping, sword, wardrobe, islanders. `src/combat.js` is the bandit fight: their moves, hits, health and coming back. `src/island.js` builds the island and answers `ground()`, `collide()` and `surfaceAt()` (what the ground is made of). `src/nature.js` grows the trees, grass and flowers; `src/effects.js` has footprints, splashes, the passing storm and the gulls.
+- `src/world.js` is the game in play: walking, swimming, sailing, jumping, sword, wardrobe, islanders. `src/combat.js` is the bandit fight: their moves, hits, health and coming back. `src/island.js` builds Rookie Island, holds what every island is made with, and answers `ground()`, `collide()` and `surfaceAt()` (what the ground is made of). `src/nature.js` grows the trees, grass and flowers; `src/effects.js` has footprints, splashes, the passing storm and the gulls.
+- `src/jungle.js` is Jungle Island, 1,000 metres east in the same world. `src/ape.js` sculpts the monkeys, gorillas and their king. `src/boat.js` is the Dinghy: its model, handling and the search for a free spot in the water.
 - `src/net.js` is playing together: up to six players share a live room named after a four-number join code (menu, Ally). It uses the `room` capability of the claude.ai page that hosts the game, so it does nothing on any other server. The player who has been there longest runs the bandits; each player's own game decides what hits them and saves their own rewards. Players cannot hurt each other.
 - `src/character.js` models the characters from a small `look` object (hair, head shape, face, top, bottom, colours). `src/avatar.js` moves them: feet, arms, sword, hair and cloth. An avatar is driven by plain numbers (position, turn, head, hands), which is what multiplayer would need to send.
 - `src/data.js` lists every item, sword, fruit, accessory, enemy, quest and shop. Add a line there to add content. The dash, energy and bandit punch settings are there too.
@@ -28,11 +29,15 @@ A WebXR game for Meta Quest. It is a static site with no build step: host the fo
 | Turn / look | Right stick | Drag |
 | Jump | A | Space |
 | Draw or sheathe sword (buy one from the Sword Seller first) | Right grip | E |
-| Attack | Swing the sword, or punch with it sheathed | F |
-| Fruit moves | B for the next slot, right trigger to use it | Z, X, C, V |
+| Attack | Swing the sword, or punch with it sheathed | Click or F |
+| Fruit moves | B for the next slot, right trigger to use it | Z, X, C, V (Spin: Z, F, X, C; hold Z for a stronger Razor Wind) |
+| Sail (get the free Dinghy from a Boat Seller, then point at it) | Left stick, A to let go | WASD, Space to let go |
+| Fruit in your hand: eat, store, drop | Menu | G |
 | Menu | Menu button | M |
 | Health, energy, Exp, quest | Left side of your view | Left side of the screen |
 | Buttons on the boards | Point and pull the trigger | Click |
+
+Whoever has eaten a fruit can never swim again: deep water takes a quarter of their health every second.
 
 Fruit moves with a star unlock by beating enemies with that fruit equipped.
 
