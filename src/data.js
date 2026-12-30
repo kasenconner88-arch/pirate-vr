@@ -30,17 +30,18 @@ export const ITEMS = {
 };
 /** The fruits themselves, as things you can hold: 'fruit-rocket' and so on. Eating one uses it up and gives you its power; there is only ever one power. */
 export const FRUITS = Object.keys(ITEMS).filter(id => ITEMS[id].kind === 'melee' && ITEMS[id].price); for (const id of FRUITS) { const { name, icon, rarity, color, price } = ITEMS[id]; ITEMS[`fruit-${id}`] = { kind: 'item', fruit: id, icon, name: name.replace(/( Fruit)?$/, ' Fruit'), rarity, color, price, text: 'A real one. Take it out to eat it or give it away.' }; }
-/* How a bandit punches. Seconds: windup before the blow, window in which it can land, cooldown after punches 1 to 4, finisher after punch 5, reset: a pause this long starts the combo again.
+/* How enemies punch. Everyone, bosses too, swings once every .7 to 1 second: windup + cooldown, also after the finisher (tools/rules.mjs checks it).
+   Seconds: windup before the blow, window in which it can land, cooldown after punches 1 to 4, finisher after punch 5, reset: a pause this long starts the combo again.
    reach: metres, 9 to 12 studs in front of them. close: how near they step for it. knockback: metres per second you are thrown by punch 5 only, for knockTime seconds. */
-const BRAWL = { hits: 5, windup: .4, window: .14, cooldown: .45, finisher: .6, reset: 2.6, reach: 2.5, close: 1.35, knockback: 9, knockTime: .3 }, SMASH = { ...BRAWL, windup: .45, cooldown: .5, finisher: .55, reach: 2.9, close: 1.65 }, CRUSH = { ...BRAWL, windup: .75, window: .18, cooldown: .8, finisher: 2, reach: 3.35, close: 2.45, knockback: 12 };
+const BRAWL = { hits: 5, windup: .4, window: .14, cooldown: .45, finisher: .6, reset: 2.6, reach: 2.5, close: 1.35, knockback: 9, knockTime: .3 }, SMASH = { ...BRAWL, windup: .45, cooldown: .5, finisher: .55, reach: 2.9, close: 1.65 }, CRUSH = { ...SMASH, window: .18, reach: 3.35, close: 2.45, knockback: 12 };
 // aggro: how close you get before they attack. drops: [item, chance]. scale: size. ape: which body, hunch: how far it leans on its arms. boss: its respawn is counted down on a sign, blows cannot stop its attacks, and slam is its special move. respawn: seconds, 12 without
 /* The rhythm of your own blows. string: this many blows make a combo, the last one throws back (sword: 3). shove: metres per second. lag: seconds before you can strike again after the last blow. reset: a pause this long starts a new combo. stun: how long a fruit's punches and swords hold an enemy; plain fists never do. */
 export const M1 = { string: 4, sword: 3, shove: 8.5, lag: .75, reset: 1.1, stun: .42 };
 export const ENEMIES = {
   bandit: { name: 'Bandit', level: 5, hp: 175, damage: 8, exp: 12, aggro: 10, combo: BRAWL, drops: [['cloth', .35], ['bandana', .08]] },
-  monkey: { name: 'Monkey', level: 14, hp: 170, damage: 7, exp: 40, aggro: 9, combo: BRAWL, drops: [], ape: 'monkey', hunch: .32, scale: .84 },
-  gorilla: { name: 'Gorilla', level: 20, hp: 220, damage: 13.9, exp: 80, aggro: 9, combo: SMASH, drops: [], ape: 'gorilla', hunch: .5, scale: 1.2 },
-  gorillaKing: { name: 'The Gorilla King', level: 25, hp: 950, damage: 27.7, exp: 600, aggro: 12, combo: CRUSH, drops: [], ape: 'king', hunch: .46, scale: 1.95, boss: true, respawn: 120, slam: { every: 9, reach: 5.5, windup: 1.08, damage: 40, stun: .8 } },
+  monkey: { name: 'Monkey', level: 14, hp: 170, damage: 6.5, exp: 40, aggro: 9, combo: BRAWL, drops: [], ape: 'monkey', hunch: .32, scale: .84 },
+  gorilla: { name: 'Gorilla', level: 20, hp: 220, damage: 9.8, exp: 80, aggro: 9, combo: SMASH, drops: [], ape: 'gorilla', hunch: .5, scale: 1.2 },
+  gorillaKing: { name: 'The Gorilla King', level: 25, hp: 1000, damage: 27.7, exp: 600, aggro: 12, combo: CRUSH, drops: [], ape: 'king', hunch: .46, scale: 1.95, boss: true, respawn: 120, slam: { every: 9, reach: 5.5, windup: 1.08, damage: 27.7, stun: .8 } },
 };
 export const QUESTS = {
   bandits: { name: 'Bandit Trouble', giver: 'Quest Giver', level: 1, enemy: 'bandit', count: 5, exp: 300, cash: 350 },

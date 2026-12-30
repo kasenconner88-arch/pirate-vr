@@ -145,6 +145,8 @@ S['dissolve'] = [lay(2.6, .28, (rate(sci('lowFrequency_explosion_000'), .8), 0, 
 # the boat: water against the planks, a bow wave thrown aside, the bump of the hull
 S['slap'] = [lay(.7, .15, (rate(oga(f'splash-{(1, 2, 4, 5)[i]}'), .72), .01, 1), (lo(rate(imp('impactPlank_medium', i), .6), 700), 0, .7), (cut(oga('water_flow-3'), i, .6, .4), .02, .5), fade=.4) for i in range(4)]
 S['spray'] = [lay(1.3, .15, (rate(oga(f'splash-{(3, 2, 5)[i]}'), .85), 0, .8), (bow(hi(cut(oga(f'ocean_wave-{i + 1}'), .4, 1.3), 500), .2), 0, 1), fade=.8) for i in range(3)]
+# a fruit: one big bite, three chews further and further back in the mouth, a gulp
+S['eat'] = [lay(2.3, .22, (oga('eat-4'), 0, 1), (rate(oga('eat-1'), .95), .62, .7), (lo(oga('eat-5'), 6000), 1.05, .55), (lo(rate(oga('eat-2'), .93), 4500), 1.45, .4), (lo(oga('drink-3'), 3000), 1.85, .6), fade=.2)]
 
 for k in ('punch', 'punchbig', 'hurt', 'down', 'warhead', 'bomb', 'quake', 'crater', 'fallen', 'embers', 'crackle', 'sear', 'slamfire', 'swelter', 'meteor'): S[k] = [level(x + 1.4 * hi(x, 700), .3 if k in ('crackle', 'embers') else np.sqrt(np.sort(x ** 2)[-len(x) // 3:].mean())) * (.45 if k in ('crackle', 'embers') else 1) for x in S[k]] # small headset speakers have no bass, so the bite must carry the blow
 

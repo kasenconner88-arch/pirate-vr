@@ -31,9 +31,9 @@ export class Combat {
   #blade(dt, xr) {
     const { me, rig } = this.w, up = me.sword.visible && !this.out, sw = me.swing, steel = ITEMS[this.p.s.equipped.sword]?.damage || 0;
     if (!xr) { this.held = false; if (this.out || !sw || sw.done || sw.t < sw.dur * .42) return; sw.done = true; sw.n ??= 0; for (const a of this.bandits) { const dx = a.pos.x - me.pos.x, dz = a.pos.z - me.pos.z, d = hypot(dx, dz); if (d < REACH + girth(a) + (sw.side ? -.1 : .25) && abs(a.pos.y - me.pos.y) < 1.2 && abs(wrap(Math.atan2(-dx, -dz) - me.yaw)) < 1.2) this.strike(a, sw.side ? this.w.melee.damage() : Math.round(this.p.damage('sword', steel)), V(a.pos.x - dx / (d || 1) * .2, a.pos.y + 1.15, a.pos.z - dz / (d || 1) * .2), { ...this.w.melee.force(sw.n, !sw.side), fist: !!sw.side }); } return; }
-    if (!up) { this.held = false; return; }
+    this.cut = 0; if (!up) { this.held = false; return; }
     // measured inside the play space, so running or snap turning with the blade held out is not a cut
-    const tip = rig.worldToLocal(me.sword.localToWorld(me.sword.tip.clone())), base = rig.worldToLocal(me.sword.localToWorld(me.sword.base.clone())), speed = this.held ? tip.distanceTo(this.tip) / dt : 0;
+    const tip = rig.worldToLocal(me.sword.localToWorld(me.sword.tip.clone())), base = rig.worldToLocal(me.sword.localToWorld(me.sword.base.clone())), speed = this.held ? this.cut = tip.distanceTo(this.tip) / dt : 0;
     if (speed > FAST && speed < 40) for (const a of this.bandits) { if (a.safe > 0 || hypot(a.pos.x - me.pos.x, a.pos.z - me.pos.z) > 3 + girth(a)) continue; const p = V(), q = V(); sweep: for (let i = 0; i <= 3; i++) for (let j = 0; j <= 5; j++) { p.lerpVectors(this.base, this.tip, j / 5); q.lerpVectors(base, tip, j / 5); rig.localToWorld(p.lerp(q, i / 3)); if (p.y > a.pos.y + .1 && p.y < a.pos.y + 1.85 * a.scale && hypot(p.x - a.pos.x, p.z - a.pos.z) < .28 + girth(a)) { const n = this.w.melee.blow(M1.sword); if (n < 0) break sweep; this.strike(a, Math.round(this.p.damage('sword', steel)), p, this.w.melee.force(n, true)); const hand = this.w.pointers.xr.find(h => h.source?.handedness === 'right'); pulse(hand, .9, 70); break sweep; } } }
     this.tip.copy(tip); this.base.copy(base); this.held = true;
   }

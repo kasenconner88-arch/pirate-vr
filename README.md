@@ -31,13 +31,13 @@ A WebXR game for Meta Quest. It is a static site with no build step: host the fo
 | Turn / look | Right stick | Drag |
 | Jump, and once more in the air | A | Space |
 | Slots at the bottom: fists, fruit, sword | X for the next one | 1, 2, 3 |
-| Draw or sheathe sword (buy one from the Sword Seller first) | Right grip | E |
+| Draw or sheathe sword (buy one from the Sword Seller first) | X, it is one of the slots | E |
 | Attack | Swing the sword, or punch with it sheathed | Click or F |
 | Fruit moves | B for the next slot, right trigger to use it | Z, X, C, V (Spin: Z, X, C, F; hold Z for a stronger Razor Wind) |
 | Sail (get the free Dinghy from a Boat Seller, then point at it) | Left stick, A to let go | WASD, Space to let go |
-| Fruit in your hand: eat, store, drop | Menu | G |
+| Fruit in your hand | Left hand to your mouth: eat. Menu: store, drop | G |
 | Menu | Menu button | M |
-| Stats and Items buttons | Left side: point and pull the trigger | Left side: click |
+| Stats and Items buttons | Only a display, use the menu button | Left side: click |
 | Buttons on the boards | Point and pull the trigger | Click |
 
 You have the power of one fruit at a time. Eating uses the fruit up, and eating another replaces the first for good. Up to four accessories can be worn at once.
@@ -55,7 +55,7 @@ The numbers are `M1`, `ENEMIES` and the abilities' `stun` in `src/data.js`.
 
 Stat points: Melee (punches and energy), Defense (health), Sword (cuts), Fruit (fruit moves). Refund gives every point back.
 
-Bandits, monkeys and gorillas in range punch every 0.7 to 1 second and reach 9 to 10 studs. The Gorilla King is back 2 minutes after a defeat.
+Every enemy in range, bosses too, punches every 0.7 to 1 second and reaches 9 to 12 studs. The Gorilla King is back 2 minutes after a defeat.
 
 Fruit moves with a star unlock by beating enemies with that fruit equipped.
 
