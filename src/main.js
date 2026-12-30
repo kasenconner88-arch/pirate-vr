@@ -65,7 +65,7 @@ renderer.setAnimationLoop((now) => {
 try {
   if (new URLSearchParams(location.search).has('reset')) factions.clear();
   const font = (n, f, w) => new FontFace(n, `url(${new URL(`../fonts/${f}.woff2`, import.meta.url)})`, { weight: w }).load().then(x => document.fonts.add(x));
-  await Promise.all([font('Germania One', 'germania-one', '400'), font('Barlow Semi Condensed', 'barlow-600', '600'), font('Barlow Semi Condensed', 'barlow-700', '700'), font('Merriweather', 'merriweather-700', '700'), loadTextures(['pirate-sky', 'pirate-ship', 'pirate-hero', 'marine-sky', 'marine-ship', 'marine-hero', 'emblem-pirates', 'emblem-marines'], (k) => { $('fill').style.width = `${k * 40}%`; })]);
+  await Promise.all([font('Germania One', 'germania-one', '400'), font('Barlow Semi Condensed', 'barlow-600', '600'), font('Barlow Semi Condensed', 'barlow-700', '700'), font('Merriweather', 'merriweather-700', '700'), font('Source Sans 3', 'source-sans-600', '600'), loadTextures(['pirate-sky', 'pirate-ship', 'pirate-hero', 'marine-sky', 'marine-ship', 'marine-hero', 'emblem-pirates', 'emblem-marines'], (k) => { $('fill').style.width = `${k * 40}%`; })]);
   await prepareWorld((k) => { $('fill').style.width = `${40 + k * 60}%`; });
   for (const k of ['emblem-pirates', 'emblem-marines']) tex[k].colorSpace = THREE.SRGBColorSpace;
   if (factions.current) enterWorld(); else openSelection();

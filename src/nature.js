@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { canvasTex } from './environment.js';
 // Everything that grows or lies about on the island: five kinds of trees, bushes, grass, flowers, pebbles, twigs and fallen leaves. All of it is instanced, and the wind bends it in the vertex shader, so it costs the CPU nothing.
 const { sin, cos, PI, abs, min, max, hypot, floor } = Math, V = (x, y, z) => new THREE.Vector3(x, y, z), mix = (a, b, t) => a + (b - a) * t;
-export const wind = { t: { value: 0 }, k: { value: 1 } }; // k: strength, a storm raises it
+export const wind = { t: { value: 0 }, k: { value: 1 }, blast: { value: new THREE.Vector4(0, 0, 1, 0) } }; // k: strength, a storm raises it. blast: x, z, radius and force of a shock wave
 const at = (x, y, z, ry = 0, rx = 0, rz = 0, s = 1) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')).scale(V(s, s, s)).setPosition(x, y, z);
 
 /** Collects triangles with colour and a `bend` value: how far the wind may push a point, in metres. */
@@ -34,10 +34,11 @@ const bark = (light) => { const t = canvasTex(256, 256, (g) => { let s = 3; cons
 /** Bends a material with the wind. far: metres where small plants have shrunk to nothing. */
 function sway(m, { far = 0, leaves = false } = {}) {
   m.onBeforeCompile = (s) => {
-    s.uniforms.wT = wind.t; s.uniforms.wK = wind.k;
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float bend;uniform float wT;uniform float wK;').replace('#include <begin_vertex>', `#include <begin_vertex>
+    s.uniforms.wT = wind.t; s.uniforms.wK = wind.k; s.uniforms.wB = wind.blast;
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute float bend;uniform float wT;uniform float wK;uniform vec4 wB;').replace('#include <begin_vertex>', `#include <begin_vertex>
       vec3 rt=instanceMatrix[3].xyz;float ph=rt.x*.35+rt.z*.27,gu=wK*(.55+.45*sin(wT*.43+rt.x*.06+rt.z*.04));
       transformed+=bend*gu*vec3(sin(wT*1.7+ph+position.y*.8)+.35*sin(wT*4.3+position.x*5.+ph),.35*sin(wT*3.1+position.z*4.+ph),.7*cos(wT*1.4+ph+position.y*.6)+.3*sin(wT*5.+position.z*6.));
+      {vec2 bw=(modelMatrix*vec4(rt,1.)).xz-wB.xy;float bl=length(bw)+.01,bf=wB.w*bend*smoothstep(wB.z,wB.z*.35,bl);if(bf>.001){mat3 im=mat3(modelMatrix)*mat3(instanceMatrix);vec3 bd=normalize(transpose(im)*vec3(bw.x/bl,-.25,bw.y/bl));transformed+=bd*bf*(7.+2.*sin(wT*23.+ph));}} // a blast lays the grass flat, away from it
       ${far ? `float fd=distance((modelMatrix*vec4(rt,1.)).xz,cameraPosition.xz);transformed*=smoothstep(${far.toFixed(1)},${(far * .72).toFixed(1)},fd);` : ''}`);
     if (leaves) s.fragmentShader = s.fragmentShader.replace('#include <map_fragment>', 'if(vMapUv.x>-.5){\n#include <map_fragment>\ndiffuseColor.rgb/=max(diffuseColor.a,.25);}').replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal=normalize(vNormal);'); // both faces of a card take the light of the whole crown
   }; m.customProgramCacheKey = () => `sway${far}${leaves}`; return m;

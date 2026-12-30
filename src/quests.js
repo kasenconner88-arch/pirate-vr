@@ -11,6 +11,6 @@ export class Quests {
   /** Call once per defeated enemy that this player damaged. */
   kill(type, luck = Math.random) {
     const p = this.p, e = ENEMIES[type], q = p.s.quest, got = []; for (const [id, chance] of e.drops) if (luck() < chance && (ITEMS[id].kind === 'item' || !p.has(id))) { p.add(id); got.push(id); }
-    p.gain(e.exp); if (q && QUESTS[q.id].enemy === type && ++q.count >= QUESTS[q.id].count) { const d = QUESTS[q.id]; p.s.quest = null; p.gain(d.exp, d.cash); p.tell('done', q.id); } else p.save(); return got;
+    p.gain(e.exp); if (q && QUESTS[q.id].enemy === type && ++q.count >= QUESTS[q.id].count) { const d = QUESTS[q.id]; p.s.quest = null; p.tell('done', q.id); p.gain(d.exp, d.cash); } else p.save(); return got;
   }
 }

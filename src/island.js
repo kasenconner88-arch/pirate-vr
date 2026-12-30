@@ -17,20 +17,25 @@ function shape(x, z) {
   for (const [a, b, c, d, w] of RAMPS) { const [q, t] = seg(x, z, a, b, c, d); h = mix(h, LOW * t, ss(w + 2.6, w, q)); } return h;
 }
 // ---- places: the height map of an island and everything solid on it. Islands lie far apart in one world, so a spot alone says which of them counts. ----
-const KN = 768, SITES = [], siteAt = (x) => SITES.find(s => x > s.X0 && x < s.X0 + s.W) || SITES[0];
-export function makeSite({ X0, Z0, W, D, NX, NZ, shape }) {
+// An island may be built facing the other way: turn = [A, B] places its own point (x, z) at (A - x, B - z) in the world. Everything exported here takes world coordinates.
+const KN = 768, SITES = [], afloats = { floors: [], boxes: [] }, siteAt = (x, z) => SITES.find(s => { const [a, b] = own(s, x, z); return a > s.X0 && a < s.X0 + s.W && b > s.Z0 && b < s.Z0 + s.D; }) || SITES[0], own = (s, x, z) => s.turn ? [s.turn[0] - x, s.turn[1] - z] : [x, z];
+const within = (f, x, z) => { const dx = x - f.x, dz = z - f.z; return abs(dx) < f.R && abs(dz) < f.R && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz; };
+export function makeSite({ X0, Z0, W, D, NX, NZ, shape, turn }) {
   const H = new Float32Array((NX + 1) * (NZ + 1)); for (let j = 0; j <= NZ; j++) for (let i = 0; i <= NX; i++) H[j * (NX + 1) + i] = shape(X0 + i * W / NX, Z0 + j * D / NZ);
   /** Height of the drawn ground mesh, triangle for triangle, so nobody floats or sinks. */
   const terrain = (x, z) => { const u = min(NX - .001, max(0, (x - X0) / W * NX)), v = min(NZ - .001, max(0, (z - Z0) / D * NZ)), i = floor(u), j = floor(v), a = u - i, b = v - j, k = j * (NX + 1) + i, h0 = H[k], h1 = H[k + 1], h2 = H[k + NX + 1], h3 = H[k + NX + 2]; return a + b <= 1 ? h0 + (h1 - h0) * a + (h2 - h0) * b : h3 + (h2 - h3) * (1 - a) + (h1 - h3) * (1 - b); };
   const kinds = new Uint8Array(KN * KN); // 0 dirt, 1 grass, 2 mud, read back from the painted map
-  const S = { X0, Z0, W, D, NX, NZ, H, terrain, kinds, boxes: [], floors: [], roofs: [], painted: (x, z) => kinds[floor((z - Z0) / D * KN) * KN + floor((x - X0) / W * KN)], steep: (x, z, h) => max(abs(terrain(x + .5, z) - h), abs(terrain(x, z + .5) - h)) }; // boxes are solid, floors are walkable tops, both { x, z, c, s, hx, hz, ... }
+  const S = { X0, Z0, W, D, NX, NZ, H, terrain, kinds, turn, boxes: [], floors: [], roofs: [], chests: [], painted: (x, z) => kinds[floor((z - Z0) / D * KN) * KN + floor((x - X0) / W * KN)], steep: (x, z, h) => max(abs(terrain(x + .5, z) - h), abs(terrain(x, z + .5) - h)) }; // boxes are solid, floors are walkable tops, both { x, z, c, s, hx, hz, ... }
   SITES.push(S); return S;
 }
 export const obb = (x, z, ry, hx, hz, o) => ({ x, z, c: cos(ry), s: sin(ry), hx, hz, R: hypot(hx, hz), ...o });
-export function ground(x, z, y) { const S = siteAt(x); let h = S.terrain(x, z); for (const f of S.floors) { const dx = x - f.x, dz = z - f.z; if (abs(dx) < f.R && abs(dz) < f.R && f.y > h && f.y < y + .5 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz) h = f.y; } return h; }
+export function ground(X, Z, y) { const S = siteAt(X, Z), [x, z] = own(S, X, Z); let h = S.terrain(x, z); for (const f of S.floors) if (f.y > h && f.y < y + .5 && within(f, x, z)) h = f.y; for (const f of afloats.floors) if (f.y > h && f.y < y + .5 && within(f, X, Z)) h = f.y; return h; }
 /** Moves p (feet position) out of walls, fences, trunks and deep water. */
 export function collide(p, r = .28) {
-  const { boxes } = siteAt(p.x); for (let n = 0; n < 2; n++) for (const b of boxes) {
+  const S = siteAt(p.x, p.z); [p.x, p.z] = own(S, p.x, p.z); push(p, r, S.boxes); [p.x, p.z] = own(S, p.x, p.z); return push(p, r, afloats.boxes);
+}
+function push(p, r, boxes) {
+  for (let n = 0; n < 2; n++) for (const b of boxes) {
     const dx = p.x - b.x, dz = p.z - b.z, m = b.R + r; if (abs(dx) > m || abs(dz) > m || p.y + 1.6 < b.y0 || p.y + .4 > b.y1) continue;
     if (b.round) { const d = hypot(dx, dz), k = b.hx + r; if (d < k) { const q = d || 1; p.x = b.x + (d ? dx / q : 1) * k; p.z = b.z + dz / q * k; } continue; }
     const u = dx * b.c - dz * b.s, w = dx * b.s + dz * b.c, cu = max(-b.hx, min(b.hx, u)), cw = max(-b.hz, min(b.hz, w)); let nu = u - cu, nw = w - cw, d = hypot(nu, nw); if (d >= r) continue;
@@ -40,21 +45,21 @@ export function collide(p, r = .28) {
   return p;
 }
 /** The house over a spot, or undefined. y0: ceiling, y1: ridge. */
-export const roofAt = (x, z) => siteAt(x).roofs.find(f => { const dx = x - f.x, dz = z - f.z; return abs(dx) < f.R + 1 && abs(dz) < f.R + 1 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz; });
-/** Hangs moving floors and walls, such as a boat's, on every island. */
-export const moor = (floors, boxes) => SITES.forEach(s => { s.floors.push(...floors); s.boxes.push(...boxes); });
+export const roofAt = (X, Z) => { const S = siteAt(X, Z), [x, z] = own(S, X, Z); return S.roofs.find(f => within(f, x, z)); };
+/** Adds moving floors and walls, such as a boat's, in world coordinates. */
+export const moor = (floors, boxes) => { afloats.floors.push(...floors); afloats.boxes.push(...boxes); };
 /** Whether the water is deep and empty enough for a hull. */
-export const afloat = (x, z) => { const S = siteAt(x), hits = (b) => !b.boat && abs(x - b.x) < b.R + .3 && abs(z - b.z) < b.R + .3 && abs((x - b.x) * b.c - (z - b.z) * b.s) < b.hx + .3 && abs((x - b.x) * b.s + (z - b.z) * b.c) < b.hz + .3; return S.terrain(x, z) < SEA - .9 && !S.floors.some(f => f.y > SEA - 1 && hits(f)) && !S.boxes.some(b => b.round ? hypot(x - b.x, z - b.z) < b.R + .3 : hits(b)); };
+export const afloat = (X, Z) => { const S = siteAt(X, Z), [x, z] = own(S, X, Z), hits = (b) => abs(x - b.x) < b.R + .3 && abs(z - b.z) < b.R + .3 && abs((x - b.x) * b.c - (z - b.z) * b.s) < b.hx + .3 && abs((x - b.x) * b.s + (z - b.z) * b.c) < b.hz + .3; return S.terrain(x, z) < SEA - .9 && !S.floors.some(f => f.y > SEA - 1 && hits(f)) && !S.boxes.some(b => b.round ? hypot(x - b.x, z - b.z) < b.R + .3 : hits(b)); };
 export const canStand = (x, z, y) => { const g = ground(x, z, y); return g > SEA - .95 && g - y < .55; }; // you can wade in up to the waist
 /** What a foot at x, z touches: grass, dirt, mud, sand, stone, wood, metal, carpet, shallow or deep (water). */
-export function surfaceAt(x, z, y) {
-  const S = siteAt(x); let h = S.terrain(x, z), s = ''; for (const f of S.floors) { const dx = x - f.x, dz = z - f.z; if (abs(dx) < f.R && abs(dz) < f.R && f.y > h && f.y < y + .5 && abs(dx * f.c - dz * f.s) < f.hx && abs(dx * f.s + dz * f.c) < f.hz) { h = f.y; s = f.m || 'wood'; } }
+export function surfaceAt(X, Z, y) {
+  const S = siteAt(X, Z), [x, z] = own(S, X, Z); let h = S.terrain(x, z), s = ''; for (const f of S.floors) if (f.y > h && f.y < y + .5 && within(f, x, z)) { h = f.y; s = f.m || 'wood'; } for (const f of afloats.floors) if (f.y > h && f.y < y + .5 && within(f, X, Z)) { h = f.y; s = 'wood'; }
   if (s) return s; if (h < SEA - .4) return 'deep'; if (h < SEA + .02) return 'shallow'; if (S.steep(x, z, h) > .5) return 'stone'; return h < -4.8 ? 'sand' : ['dirt', 'grass', 'mud'][S.painted(x, z)] || 'dirt';
 }
 /** Terrain heights for the ocean shader: shallow water is clear and foams on the beach. */
-export const shoreMap = ({ H, NX, NZ, X0, Z0, W, D }) => { const t = new THREE.DataTexture(Uint8Array.from(H, h => max(0, min(255, (h + 11) / 12 * 255))), NX + 1, NZ + 1, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return { map: t, area: [X0, Z0, W, D] }; };
+export const shoreMap = ({ H, NX, NZ, X0, Z0, W, D, turn }) => { const t = new THREE.DataTexture(Uint8Array.from(H, h => max(0, min(255, (h + 11) / 12 * 255))), NX + 1, NZ + 1, THREE.RedFormat); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return { map: t, area: turn ? [turn[0] - X0, turn[1] - Z0, -W, -D] : [X0, Z0, W, D] }; };
 /** Points along the water's edge, for the sound of the waves. */
-export const shoreline = ({ X0, Z0, W, D, terrain }) => {const shore = []; for (let z = Z0 + 2; z < Z0 + D - 2; z += 2.5) for (let x = X0 + 2; x < X0 + W - 2; x += 2.5) if (terrain(x, z) > SEA !== terrain(x + 2.5, z) > SEA || terrain(x, z) > SEA !== terrain(x, z + 2.5) > SEA) shore.push([x, z]); return shore; };
+export const shoreline = ({ X0, Z0, W, D, terrain, turn }) => {const shore = []; for (let z = Z0 + 2; z < Z0 + D - 2; z += 2.5) for (let x = X0 + 2; x < X0 + W - 2; x += 2.5) if (terrain(x, z) > SEA !== terrain(x + 2.5, z) > SEA || terrain(x, z) > SEA !== terrain(x, z + 2.5) > SEA) shore.push(own({ turn }, x, z)); return shore; };
 const S0 = makeSite({ X0, Z0, W, D, NX, NZ, shape }), { terrain, boxes, floors, roofs, steep } = S0;
 
 // ---- merged scenery: everything that shares a material and a 48 m tile becomes one mesh ----
@@ -85,7 +90,7 @@ function groundDetail(rnd) {
 function soften(g) { const p = g.attributes.position, n = g.attributes.normal, m = new Map(), key = (i) => `${p.getX(i).toFixed(3)}|${p.getY(i).toFixed(3)}|${p.getZ(i).toFixed(3)}`, v = V(0, 0, 0); for (let i = 0; i < p.count; i++) { const k = key(i); if (!m.has(k)) m.set(k, V(0, 0, 0)); m.get(k).add(v.fromBufferAttribute(n, i)); } for (let i = 0; i < p.count; i++) { const s = m.get(key(i)).clone().normalize().multiplyScalar(.7).addScaledVector(v.fromBufferAttribute(n, i), .3).normalize(); n.setXYZ(i, s.x, s.y, s.z); } }
 
 /** What every island is built with: materials, ground, and things that stand about. */
-export function kit({ X0, Z0, W, D, NX, NZ, H, terrain, boxes, floors, kinds, painted, steep }, B, group, rnd) {
+export function kit({ X0, Z0, W, D, NX, NZ, H, terrain, boxes, floors, kinds, painted, steep, chests, turn }, B, group, rnd) {
   const T = (w, h, f) => { const t = canvasTex(w, h, f); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
   const speck = (g, w, h, n, a, s = 3) => { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${rnd() > .5 ? '255,255,255' : '0,0,0'},${rnd() * a})`; g.fillRect(rnd() * w, rnd() * h, 1 + rnd() * s, 1 + rnd() * s); } };
   const wood = woodTex().clone(); wood.wrapS = wood.wrapT = THREE.RepeatWrapping; wood.repeat.set(.5, .5);
@@ -131,7 +136,8 @@ export function kit({ X0, Z0, W, D, NX, NZ, H, terrain, boxes, floors, kinds, pa
   const spot = (x, z) => { const h = terrain(x, z); if (h < SEA + .12 || steep(x, z, h) > .14 || boxes.some(b => abs(b.x - x) < b.R + .1 && abs(b.z - z) < b.R + .1) || floors.some(b => abs(b.x - x) < b.R && abs(b.z - z) < b.R)) return ''; return h < -4.85 ? 'sand' : ['dirt', 'grass', ''][painted(x, z)]; };
   const fence = (pts, y0) => { for (let i = 0; i < pts.length - 1; i++) { const [a, b] = pts[i], [c, d] = pts[i + 1], n = max(1, Math.round(hypot(c - a, d - b) / 2.2)); for (let k = 0; k < n; k++) { const x0 = mix(a, c, k / n), z0 = mix(b, d, k / n), x1 = mix(a, c, (k + 1) / n), z1 = mix(b, d, (k + 1) / n), h0 = y0 ?? terrain(x0, z0), h1 = y0 ?? terrain(x1, z1), l = hypot(x1 - x0, z1 - z0), ry = Math.atan2(-(z1 - z0), x1 - x0), tilt = Math.atan2(h1 - h0, l); const post = (x, h, z, lean) => { B.add('solid', log(.088, .108, 1.25), at(x, h + .5, z, rnd() * 3, 0, lean), '#70492f'); B.add('solid', log(.02, .088, .09), at(x, h + 1.165, z, ry, 0, lean), '#855a3a'); }; post(x0, h0, z0, (rnd() - .5) * .08); if (k === n - 1) post(x1, h1, z1, 0); for (const q of [.5, .88]) B.add('solid', log(.048, .06, l + .24, 6), at((x0 + x1) / 2, (h0 + h1) / 2 + q + (rnd() - .5) * .03, (z0 + z1) / 2, ry, 0, tilt + PI / 2 + (rnd() - .5) * .03), '#855a3a'); boxes.push(obb((x0 + x1) / 2, (z0 + z1) / 2, ry, l / 2, .08, { y0: min(h0, h1) - .5, y1: max(h0, h1) + .95 })); } } };
   const rock = (x, z, w, h, d, ry, c = '#4a4f5e', y = terrain(x, z), solidRock = true) => { const g = new THREE.IcosahedronGeometry(1, w > 2 ? 6 : 3), q = g.attributes.position; for (let i = 0; i < q.count; i++) { const a = q.getX(i), b = q.getY(i), e = q.getZ(i), n = .86 + .14 * sin(a * 4.1 + x) * cos(e * 3.7 + z) + .07 * sin(b * 7 + x * 3 + a * 2) - .1 * max(0, 1 - abs(sin(a * 3.3 + e * 2.7 + x) * 5)) + .035 * sin(a * 17 + b * 13) * cos(e * 15); q.setXYZ(i, Math.sign(a) * abs(a) ** .95 * n, Math.sign(b) * abs(b) ** .78 * n, Math.sign(e) * abs(e) ** .95 * n); } g.computeVertexNormals(); soften(g); B.add('rock', g, at(x, y, z, ry).multiply(new THREE.Matrix4().makeScale(w, h, d)), c); if (solidRock) boxes.push(obb(x, z, ry, w * .8, d * .8, { y0: y - h, y1: y + h * .82 })), floors.push(obb(x, z, ry, w * .72, d * .72, { y: y + h * .86, m: 'stone' })); };
-  const chest = (x, z, r, y = terrain(x, z)) => { const L = local(x, y, z, r); box3('wood', 1.1, .5, .7, L(0, .25, 0), '#b8323a'); B.add('wood', new THREE.CylinderGeometry(.35, .35, 1.1, 12, 1, false, 0, PI).rotateZ(PI / 2), L(0, .5, 0), '#b8323a'); for (const a of [-.5, 0, .5]) box3('solid', .09, .56, .74, L(a, .28, 0), '#dfe5ee'), B.add('solid', new THREE.CylinderGeometry(.375, .375, .09, 12, 1, false, 0, PI).rotateZ(PI / 2), L(a, .5, 0), '#dfe5ee'); box3('solid', .18, .22, .08, L(0, .48, .37), '#ffd15c'); boxes.push(obb(x, z, r, .55, .35, { y0: y, y1: y + .85 })); const l = glow(2.6, '#ffd98a', .5); l.position.set(x, y + .7, z); group.add(l); };
+  /** A place for a treasure chest; chests.js puts the real thing there. */
+  const chest = (x, z, r, y = terrain(x, z)) => { const b = obb(x, z, r, .55, .35, { y0: y, y1: y + .85 }), [wx, wz] = own({ turn }, x, z); boxes.push(b); chests.push({ x: wx, y, z: wz, r: r + (turn ? PI : 0), box: b }); };
   return { mats, box3, log, local, solid, walk, barrel, crate, stack, fence, rock, chest, spot, land, read };
 }
 
@@ -204,7 +210,7 @@ export function buildIsland() {
     for (let i = 0; i < 20; i++) { const a = i / 20 * 2 * PI; if (abs(a) < .3 || a > 6) continue; const R = r0 + 1.38; box3('solid', .12, 1, .12, L(sin(a) * R, dy + .5, cos(a) * R, a), TIMBER); if (i < 18) box3('solid', 2 * PI * R / 20 + .05, .1, .08, L(sin(a + PI / 20) * R, dy + .95, cos(a + PI / 20) * R, a + PI / 20), BEAM), box3('solid', 2 * PI * R / 20 + .05, .08, .06, L(sin(a + PI / 20) * R, dy + .55, cos(a + PI / 20) * R, a + PI / 20), BEAM); }
     for (const s of [.33, .66]) { box3('wood', 1.7, .14, .5, L(0, dy * s, r0 + 1.5 + (1 - s) * 1.4), '#8f6242'); walk(x, z, ry, 0, r0 + 1.5 + (1 - s) * 1.4, .85, .3, y + dy * s + .07); }
     box3('wood', 1.3, 2.3, .16, L(0, dy + 1.2, rad(.2) + .1), '#9c6a45'); box3('solid', 1.6, .18, .3, L(0, dy + 2.4, rad(.22) + .1), TIMBER); for (const s of [-1, 1]) box3('solid', .16, 2.4, .26, L(s * .73, dy + 1.2, rad(.2) + .08), TIMBER);
-    for (const [t, a] of [[.52, 0], [.5, 2.1], [.5, -2.1], [.8, 1.2], [.8, -1.4], [.3, 1.6]]) { const R = rad(t) - .06; windowAt(L, sin(a) * R, h * t, cos(a) * R, a, .75, 1, t > .6); } for (const t of [.62, .985]) B.add('solid', new THREE.CylinderGeometry(rad(t) + .12, rad(t) + .14, .26, 12), L(0, h * t, 0), TIMBER);
+    for (const [t, a] of [[.52, 0], [.5, 2.1], [.5, -2.1], [.8, 1.2], [.8, -1.4], [.3, 1.6]]) { const R = rad(t) + .03; box3('solid', .98, 1.22, .3, L(sin(a) * (R - .12), h * t, cos(a) * (R - .12), a), TIMBER); /* the wall leans and has corners */ windowAt(L, sin(a) * R, h * t, cos(a) * R, a, .75, 1, t > .6); } for (const t of [.62, .985]) B.add('solid', new THREE.CylinderGeometry(rad(t) + .12, rad(t) + .14, .26, 12), L(0, h * t, 0), TIMBER);
     B.add('roof', new THREE.ConeGeometry(r1 + .55, 3 * k, 12), L(0, h + 1.5 * k, 0), '#8c2a30'); B.add('solid', new THREE.SphereGeometry(.2, 8, 6), L(0, h + 3 * k, 0), '#d9a64a'); B.add('solid', new THREE.CylinderGeometry(.2, .24, 1.9, 8), L(0, h * .93, r1 + .55, 0, PI / 2), BEAM);
     const s = new Batch(), I = new THREE.Matrix4(), len = 6.6 * k; for (let q = 0; q < 4; q++) { const R = new THREE.Matrix4().makeRotationZ(q * PI / 2), P = (w, hh, d, a, b, c, col, m = 'solid') => s.add(m, box(w, hh, d), R.clone().multiply(at(a, b, c)), col); P(.2, len, .16, 0, len / 2, 0, '#6b1f28'); for (const e of [0, 1]) P(.1, len * .72, .1, .1 + e * 1.55, len * .6, 0, '#7c2630'); for (let i = 0; i < 6; i++) P(1.6, .1, .1, .85, len * (.24 + i * .144), 0, '#7c2630'); for (let i = 0; i < 5; i++) for (const e of [0, 1]) P(.66, len * .144 - .16, .04, .49 + e * .74, len * (.312 + i * .144), 0, '#f3e6c8', 'smooth'); } s.add('solid', new THREE.CylinderGeometry(.36, .36, .4, 10), I.clone().multiply(at(0, 0, 0, 0, PI / 2)), '#4a2a22');
     const g = new THREE.Group(); s.build(mats, g); g.children.forEach(c => { c.castShadow = false; }); const hub = V(0, h * .93, r1 + 1.45).applyMatrix4(L(0, 0, 0)); g.position.copy(hub); g.rotation.y = ry; group.add(g); sails.push(g); stack(x + sin(ry + 1.1) * (r0 + 2.5), z + cos(ry + 1.1) * (r0 + 2.5), ry, 3);
@@ -233,10 +239,10 @@ export function buildIsland() {
 
   const nature = growNature({ group, area: [X0, Z0, W, D], terrain, trees: spots, spot, free: (x, z, r) => hypot(x, z) > 9 && !boxes.some(b => abs(b.x - x) < b.R + r && abs(b.z - z) < b.R + r), beds, ivy });
 
-  // ---- far away: a white city and pale peaks on the horizon ----
-  const far = new Batch(), hz = '#8fb6e8'; for (let i = 0; i < 46; i++) { const a = 1.95 + (rnd() - .5) * .34, r = 330, h = 6 + rnd() * 16 * (1 - abs(a - 1.95) * 4), x = cos(a) * r, z = sin(a) * r; const c = i % 2 ? hz : '#b9d6f5', q = 2 + rnd() * 2.6; far.add('glass', new THREE.CylinderGeometry(q, q, h, 8), at(x, SEA + h / 2, z), c); far.add('glass', i % 3 ? new THREE.SphereGeometry(q * 1.1, 8, 5) : new THREE.ConeGeometry(q * 1.2, q * 3, 8), at(x, SEA + h + (i % 3 ? 0 : q * 1.4), z), c); } for (const [a, n] of [[-1.2, 7], [-.1, 5], [3.6, 6]]) for (let i = 0; i < n; i++) { const b = a + (i - n / 2) * .035, h = 9 + rnd() * 18; far.add('glass', new THREE.ConeGeometry(8 + rnd() * 6, h, 5), at(cos(b) * 340, SEA + h / 2 - 1, sin(b) * 340, i), i % 2 ? '#5f8fd0' : '#7fabdf'); } const fg = new THREE.Group(); far.build(mats, fg); fg.children.forEach(m => { m.castShadow = false; });
+  // ---- far away: pale peaks on the horizon ----
+  const far = new Batch(); for (const [a, n] of [[-1.2, 7], [-.1, 5], [3.6, 6]]) for (let i = 0; i < n; i++) { const b = a + (i - n / 2) * .035, h = 9 + rnd() * 18; far.add('glass', new THREE.ConeGeometry(8 + rnd() * 6, h, 5), at(cos(b) * 340, SEA + h / 2 - 1, sin(b) * 340, i), i % 2 ? '#5f8fd0' : '#7fabdf'); } const fg = new THREE.Group(); far.build(mats, fg); fg.children.forEach(m => { m.castShadow = false; });
   B.build(mats, group);
 
   group.traverse(o => { if (o.isMesh) { o.matrixAutoUpdate = false; o.updateMatrix(); } }); sails.forEach(s => s.children.forEach(c => { c.matrixAutoUpdate = true; }));
-  return { group, far: fg, shore: shoreline(S0), shoreMap: shoreMap(S0), trees: spots, spawn: [0, 0, 0], mid: [0, 0], ship: [-74, 128, 2.6], light: [0, 20, -118, 105, 112, -105], update(dt, t, p) { sea.value = t; nature.update(t, p); sails.forEach((s, i) => { s.children.forEach(c => { c.rotation.z -= dt * (.32 + i * .04); }); }); } };
+  return { group, far: fg, shore: shoreline(S0), shoreMap: shoreMap(S0), trees: spots, spawn: [0, 0, 0], mid: [0, 0], ship: [-74, 128, 2.6], chests: S0.chests, light: [0, 20, -118, 105, 112, -105], update(dt, t, p) { sea.value = t; nature.update(t, p); sails.forEach((s, i) => { s.children.forEach(c => { c.rotation.z -= dt * (.32 + i * .04); }); }); } };
 }

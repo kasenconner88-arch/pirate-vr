@@ -16,6 +16,8 @@ export class Traces {
   #drop(p, v, g, t, size, c, a) { const d = this.drops[this.d = (this.d + 1) % 90]; d.p.copy(p); d.v.copy(v); d.g = g; d.t = d.T = t; d.s = size; d.c = c; d.a = a; }
   ring(x, z, r, y = SEA + .02) { const m = this.rings[this.r = (this.r + 1) % 14]; m.position.set(x, y, z); m.t = 0; m.r = r; m.visible = true; }
   splash(x, z, k) { this.ring(x, z, .5 + k * .8); if (k > .6) this.ring(x, z, .3 + k * .4); for (let i = 0; i < 4 + k * 16; i++) { const a = random() * 6.28, s = .4 + random() * (.8 + k); this.#drop(V(x, SEA + .04, z), V(cos(a) * s, 1 + random() * (1 + 2.4 * k), sin(a) * s), 8, .5 + random() * .35, .012 + random() * .02, [.85, .96, 1], .85); } }
+  /** A soft white cloud, for chests that open and vanish. */
+  puff(p, k) { for (let i = 0; i < 16; i++) { const a = i * 2.4, s = (.5 + random() * .9) * k; this.#drop(p.clone(), V(cos(a) * s, .3 + random() * .9, sin(a) * s), .5, .7 + random() * .5, .16 * k, [.95, .96, 1], .5); } }
   /** p: where the sole touched, k: 0 walking to 1 running or landing. */
   step(p, yaw, surface, k) {
     if (surface === 'shallow' || surface === 'deep') return this.splash(p.x, p.z, .15 + k * .5);

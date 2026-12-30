@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { canvasTex } from './environment.js';
 import { Batch, box, at, obb, afloat, moor, SEA } from './island.js';
 // The Dinghy, built after the player's picture: a low hull with thick rails, a wheel in the bow, a cabin with an arched door and round blue windows, and one square sail that swells forward. The bow points to -Z, the waterline is y = 0.
-const { sin, cos, PI, min, max, abs, hypot } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const { sin, cos, PI, min, max, abs, hypot, random } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 /** Metres per second: 500 metres a minute. */
 export const SPEED = 500 / 60;
 export const DECK = .42, HELM = -1.02; // height of the deck and where you stand to steer
@@ -29,10 +29,33 @@ export function buildDinghy() {
   const wz = HELM - .62, wy = DECK + 1.02; for (const s of [-1, 1]) b('smooth', .1, .95, .16, M(s * .1, DECK + .47, wz - .12), RAIL); b('smooth', .34, .1, .3, M(0, DECK + .05, wz - .12), DARK); B.add('smooth', new THREE.TorusGeometry(.33, .04, 8, 26), M(0, wy, wz), RAIL); B.add('smooth', new THREE.TorusGeometry(.25, .018, 6, 22), M(0, wy, wz), DARK); rod([0, wy, wz - .22], [0, wy, wz + .06], .06, DARK); for (let i = 0; i < 8; i++) { const a = i * PI / 4 + .2; rod([0, wy, wz], [cos(a) * .5, wy + sin(a) * .5, wz], .02, RAIL, .024, 6); } b('smooth', .8, .025, .75, M(0, DECK + .015, HELM + .1), '#7c6a50');
   B.build(mats, inner); group.visible = false; return group;
 }
+/** The water behind a moving boat: a churned strip in the middle and two arms that spread and flatten out. One ribbon through the last places of the stern, so it bends when you turn. */
+export class Wake {
+  constructor(n = 44, m = 10) {
+    this.n = n; this.m = m; this.path = []; const g = this.g = new THREE.BufferGeometry(), ix = []; g.setAttribute('position', this.p = new THREE.BufferAttribute(new Float32Array(n * (m + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('q', this.q = new THREE.BufferAttribute(new Float32Array(n * (m + 1) * 3), 3).setUsage(THREE.DynamicDrawUsage)); // q: across -1 to 1, age, strength
+    for (let i = 0; i < n - 1; i++) for (let j = 0; j < m; j++) { const a = i * (m + 1) + j; ix.push(a, a + 1, a + m + 1, a + 1, a + m + 2, a + m + 1); } g.setIndex(ix);
+    const NOISE = 'float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}float N(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}', mat = (frag) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { t: { value: 0 }, k: { value: 0 } }, vertexShader: 'attribute vec3 q;varying vec3 Q;varying vec2 w;void main(){Q=q;vec4 a=modelMatrix*vec4(position,1.);w=a.xz;gl_Position=projectionMatrix*viewMatrix*a;}', fragmentShader: `varying vec3 Q;varying vec2 w;uniform float t,k;${NOISE}void main(){${frag}}` });
+    this.mesh = new THREE.Mesh(g, mat('float x=abs(Q.x),a=Q.y,n=N(w*1.6)*.55+N(w*4.3+t*.3)*.45;float arm=smoothstep(.2+.08*a,.0,abs(x-.8))*(1.-a)*(1.-a*.4),mid=smoothstep(.30-.1*a,.02,x)*pow(1.-a,1.5)*1.25;float g=min(1.,max(arm,mid)*1.25),f=smoothstep(.72-.6*g,.8-.42*g,n)*g;float e=smoothstep(1.,.93,x);gl_FragColor=vec4(mix(vec3(.45,.80,1.),vec3(1.),f),clamp(f*1.3+g*.38+.16*(1.-a),0.,.96)*Q.z*e*(1.-a*a));')); this.mesh.frustumCulled = false; this.mesh.renderOrder = -4;
+    // the bow wave: two sheets of water that peel off the hull and curl over
+    const P = [], U = [], I = [], a = 12, b = 5; for (const s of [-1, 1]) { const o = P.length / 3; for (let i = 0; i <= a; i++) for (let j = 0; j <= b; j++) { const z = i / a, y = j / b, out = .16 + 1.6 * Math.sqrt(z) + y * y * .75 * z, up = sin(PI * min(1, z * 1.1 + .1)) * .62; P.push(s * out, -.03 + up * sin(y * PI * .62), BOW + .25 + z * 3.6); U.push(z, y, 1); } for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) { const c = o + i * (b + 1) + j; I.push(c, c + 1, c + b + 1, c + 1, c + b + 2, c + b + 1); } } const w = new THREE.BufferGeometry(); w.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); w.setAttribute('q', new THREE.Float32BufferAttribute(U, 3)); w.setIndex(I);
+    this.wash = new THREE.Mesh(w, mat('float n=N(vec2(Q.x*9.-t*7.,Q.y*5.+t*1.5))*.6+N(vec2(Q.x*22.-t*13.,Q.y*11.))*.4;float e=(1.-Q.x)*smoothstep(0.,.08,Q.x);float f=smoothstep(.35,.75,n+Q.y*.45);gl_FragColor=vec4(mix(vec3(.30,.68,.92),vec3(1.),f),e*(.72+.28*f)*smoothstep(1.05,.75,Q.y+n*.25)*k);')); this.wash.renderOrder = -3;
+  }
+  update({ x, z, yaw, v }, t) {
+    const { path: a, n, m, p, q } = this, k = min(1, abs(v) / SPEED), dt = min(.1, max(0, t - (this.t ?? t))); this.t = t; this.wash.visible = v > .6; this.wash.scale.set(1, .25 + k * .9, 1); this.wash.material.uniforms.k.value = min(1, k * 1.5); this.wash.material.uniforms.t.value = this.mesh.material.uniforms.t.value = t;
+    const sx = x + sin(yaw) * 2.6, sz = z + cos(yaw) * 2.6; if (a[0] && hypot(sx - a[0].x, sz - a[0].z) > 12) a.length = 0; for (const o of a) o.t += dt; const head = { x: sx, z: sz, c: cos(yaw), s: sin(yaw), t: 0, k }; if (!a.length || a[1] && hypot(sx - a[1].x, sz - a[1].z) > 1.05 || a.length < 2) { a.unshift(head); if (a.length > n) a.pop(); } else a[0] = head; while (a.length > 2 && a.at(-1).t > 7) a.pop();
+    this.mesh.visible = a.length > 2 && a.some(o => o.k > .08); if (!this.mesh.visible) return;
+    for (let i = 0; i < n; i++) { const o = a[min(i, a.length - 1)], w = 1.5 + o.t * (.7 + 1.5 * o.k), age = min(1, o.t / 7); for (let j = 0; j <= m; j++) { const u = j / m * 2 - 1, r = i * (m + 1) + j, arm = Math.exp(-(((abs(u) - .8) / .14) ** 2)); p.setXYZ(r, o.x + u * w * o.c, SEA + .05 + (arm * .2 + .05 * sin(o.t * 5 + u * 3)) * o.k * (1 - age), o.z - u * w * o.s); q.setXYZ(r, u, age, i < a.length ? o.k : 0); } } p.needsUpdate = q.needsUpdate = true;
+  }
+}
+/** Spray thrown aside by the bow, and the churn at the stern. */
+export function bowWave(fx, b) {
+  const k = min(1, abs(b.v) / SPEED), y = SEA + .1; for (const s of [-1, 1]) { const [x, z] = b.spot(s * .55, -3.2); fx.burst({ n: 2 + k * 5 | 0, p: V(x, y + .1, z), r: .25, dir: V(s * cos(b.yaw) - sin(b.yaw) * .4, .35, -s * sin(b.yaw) - cos(b.yaw) * .4).normalize(), spread: .35, v: [1.2 + k * 1.5, 2 + k * 3], up: .6 + k * 1.4, life: [.35, .8], size: .05 + .03 * k, c0: '#ffffff', c1: '#bfe6ff', g: 9, drag: .6, stretch: .5, cover: .45, floor: SEA }); }
+  const [x, z] = b.spot(0, 3.5); fx.burst({ n: 3 + k * 4 | 0, p: V(x, y, z), r: .7, disc: true, v: [.2, .8], up: .5 + k, life: [.4, .9], size: .22, grow: 1.8, c0: '#ffffff', c1: '#d5efff', tile: 'smoke', drag: 1.5, g: 3, cover: .5 }); if (k > .4 && random() < .12) { const [a, c] = b.spot(random() < .5 ? -.7 : .7, -3.3); fx.burst({ n: 16, p: V(a, y, c), r: .3, v: [.6, 1.8], up: 3.2, life: [.5, 1], size: .28, grow: 1.4, c0: '#ffffff', c1: '#cdeaff', tile: 'smoke', g: 7, drag: .8, cover: .5 }); }
+}
 /** The one boat you own. x, z and yaw say where it lies, v how fast it goes. */
 export class Dinghy {
   constructor() {
-    this.group = buildDinghy(); this.x = this.z = this.yaw = this.v = 0; const y = SEA + DECK, part = (a, c, hx, hz, o) => ({ lx: a, lz: c, ...obb(1e6, 1e6, 0, hx, hz, { boat: true, ...o }) });
+    this.group = buildDinghy(); this.x = this.z = this.yaw = this.v = this.gas = this.lean = this.rise = this.was = 0; this.wake = new Wake(); this.group.add(this.wake.wash); const y = SEA + DECK, part = (a, c, hx, hz, o) => ({ lx: a, lz: c, ...obb(1e6, 1e6, 0, hx, hz, { boat: true, ...o }) });
     this.floors = [part(0, .4, 1.25, 2.7, { y }), part(0, -2.6, .75, .75, { y }), part(0, 1.32, .98, 1.1, { y: y + 2.24 })]; this.boxes = [part(0, 1.32, .93, 1, { y0: y - 1, y1: y + 2.24 }), part(0, HELM - .7, .3, .14, { y0: y - 1, y1: y + 1.2 }), part(0, .3, 1.3, 2.9, { y0: -9, y1: y }), part(0, -3, .6, .8, { y0: -9, y1: y })]; for (const s of [-1, 1]) this.boxes.push(part(s * 1.36, .4, .06, 2.8, { y0: y - .2, y1: y + .5 }));
     moor(this.floors, this.boxes);
   }
@@ -42,6 +65,9 @@ export class Dinghy {
   /** Puts the boat into the nearest open water with its bow to the sea. Returns whether there was room. */
   launch(px, pz) { for (let r = 3; r < 26; r += .5) for (let i = 0; i < 24; i++) for (let k = 0; k < 8; k++) { const a = i * PI / 12, x = px + sin(a) * r, z = pz + cos(a) * r, yaw = k * PI / 4; if ([0, 4, 8, 13, 18, 24, 30, 37, 44, 52, 60].every(d => this.fits(x - sin(yaw) * d, z - cos(yaw) * d, yaw))) { Object.assign(this, { x, z, yaw, v: 0 }); this.group.visible = true; this.place(0); return true; } } return false; }
   /** gas and turn from -1 to 1. Returns how far the bow turned. */
-  steer(dt, gas, turn) { const goal = SPEED * (gas > 0 ? gas : gas * .3); this.v += max(-4 * dt, min(4 * dt, goal - this.v)); const d = -turn * dt * (.25 + .5 * min(1, abs(this.v) / 5)), yaw = this.yaw + d, x = this.x - sin(yaw) * this.v * dt, z = this.z - cos(yaw) * this.v * dt; if (this.fits(x, z, yaw)) { this.x = x; this.z = z; this.yaw = yaw; return d; } const hit = abs(this.v) > 1; this.v *= -.25; if (hit) this.bump?.(); return 0; }
-  place(t) { const { group: g } = this; g.position.set(this.x, SEA + sin(t * 1.3) * .03, this.z); g.rotation.set(sin(t * .9) * .012, this.yaw, sin(t * 1.1) * .018); for (const p of [...this.floors, ...this.boxes]) { [p.x, p.z] = this.spot(p.lx, p.lz); p.c = cos(this.yaw); p.s = sin(this.yaw); } }
+  steer(dt, gas, turn) { this.gas = gas; this.lean += ((this.v * turn) * .006 - this.lean) * min(1, dt * 3); const goal = SPEED * (gas > 0 ? gas : gas * .3); this.v += max(-4 * dt, min(4 * dt, goal - this.v)); const d = -turn * dt * (.25 + .5 * min(1, abs(this.v) / 5)), yaw = this.yaw + d, x = this.x - sin(yaw) * this.v * dt, z = this.z - cos(yaw) * this.v * dt; if (this.fits(x, z, yaw)) { this.x = x; this.z = z; this.yaw = yaw; return d; } const hit = abs(this.v) > 1; this.v *= -.25; if (hit) this.bump?.(); return 0; }
+  /** The hull answers to what it does: the bow lifts under power and digs in when you slow down, it leans into turns and rides the swell harder at speed. */
+  place(t) {
+    const { group: g } = this, k = min(1, abs(this.v) / SPEED), pull = max(-1, min(1, (this.v - this.was) * 12)); this.was = this.v; this.rise += (k * .022 + pull * .02 - this.rise) * .06; g.position.set(this.x, SEA + sin(t * 1.3) * .03 + k * sin(t * 4.1) * .018, this.z); g.rotation.set(sin(t * .9) * .012 + k * sin(t * 4.1 + .8) * .011 + this.rise, this.yaw, sin(t * 1.1) * .018 + this.lean); this.wake.update(this, t);
+    for (const p of [...this.floors, ...this.boxes]) { [p.x, p.z] = this.spot(p.lx, p.lz); p.c = cos(this.yaw); p.s = sin(this.yaw); } }
 }

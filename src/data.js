@@ -8,13 +8,14 @@ export const BUFFS = { hp: ['Health', ''], hpPct: ['Health', '%'], energy: ['Ene
    melee: fist = punch damage, glow = colour of the fists (or null), abilities = four moves or none, keys = their letters when they are not Z, X, C and V, icon = its picture
      mastery on a move: the mastery it needs. You gain mastery by beating enemies with the style itself
      shape: 'cone' (in front, several hits), 'slam' (all around), 'bolt' (flies where you point), 'dash' (rush forward), 'rocket', 'airstrike', 'leap', 'fly', 'blades' (a volley), 'tornado' (rush that cuts again and again), 'slasher' (a burst, then one big blade)
-     stun: seconds an enemy cannot act. hold: seconds the button can be held; a full hold hits for 1.8 times the damage and stuns 3 times as long. slow: flying speed */
+     stun: seconds; under 1 is soft (no new attack), 1 to 2 medium (cannot walk either), over 2 hard (frozen).
+     elemental (on a fruit): punches of enemies below your level pass through you. hold: seconds the button can be held; a full hold hits for 1.8 times the damage and stuns 3 times as long. slow: flying speed */
 export const ITEMS = {
   combat: { kind: 'melee', name: 'Combat', rarity: 'Common', text: 'Bare fists and a sailor\'s stubbornness.', color: '#e9d8b4', glow: null, fist: 10, abilities: [] },
-  ember: { kind: 'melee', icon: 'ember', name: 'Ember Fruit', rarity: 'Rare', text: 'A fruit that sets every blow alight.', color: '#ff8a3a', glow: '#ff6a1f', fist: 16, price: 2500, abilities: [
-    { name: 'Cinder Flurry', energy: 25, cooldown: 4, power: .85, shape: 'cone', range: 2.6, hits: 5 }, { name: 'Blazing Rush', energy: 30, cooldown: 7, power: 2.4, shape: 'dash', range: 4.5 }, { name: 'Ring of Fire', energy: 50, cooldown: 12, power: 3.6, shape: 'slam', range: 5 }, { name: 'Fire Comet', energy: 45, cooldown: 14, power: 4, shape: 'bolt', range: 16, size: .9 }] },
+  ember: { kind: 'melee', icon: 'ember', name: 'Ember Fruit', elemental: true, rarity: 'Rare', text: 'A fruit that sets every blow alight.', color: '#ff8a3a', glow: '#ff6a1f', fist: 16, price: 2500, abilities: [
+    { name: 'Cinder Flurry', energy: 25, cooldown: 4, power: .85, shape: 'cone', range: 2.6, hits: 5, stun: .5 }, { name: 'Blazing Rush', energy: 30, cooldown: 7, power: 2.4, shape: 'dash', range: 4.5, stun: .9, push: 5 }, { name: 'Ring of Fire', energy: 50, cooldown: 12, power: 3.6, shape: 'slam', range: 5, stun: 1.4, push: 6 }, { name: 'Fire Comet', energy: 45, cooldown: 14, power: 4, shape: 'bolt', range: 16, size: .9, stun: 1.2, push: 5 }] },
   rocket: { kind: 'melee', icon: 'rocket', name: 'Rocket', rarity: 'Common', text: 'A fruit with a short fuse.', color: '#ff9a4a', glow: null, fist: 12, price: 5000, abilities: [
-    { name: 'Missile Fist', energy: 20, cooldown: 7.5, power: 2.6, shape: 'rocket', range: 22, size: 2, push: 9, mastery: 1 }, { name: 'Air Strike', energy: 35, cooldown: 10.5, power: 1.5, hits: 5, shape: 'airstrike', range: 14, size: 2, push: 4, mastery: 20 }, { name: 'Rocket Crash', energy: 40, cooldown: 14.25, power: 4, shape: 'leap', range: 14, size: 4, push: 7, mastery: 50 }, { name: 'Blast Off', energy: 25, cooldown: 7.5, power: 0, shape: 'fly', mastery: 75 }] },
+    { name: 'Missile Fist', energy: 20, cooldown: 7.5, power: 2.6, shape: 'rocket', range: 22, size: 2, push: 9, stun: .9, mastery: 1 }, { name: 'Air Strike', energy: 35, cooldown: 10.5, power: 1.5, hits: 5, shape: 'airstrike', range: 14, size: 2, push: 4, stun: .6, mastery: 20 }, { name: 'Rocket Crash', energy: 40, cooldown: 14.25, power: 4, shape: 'leap', range: 14, size: 4, push: 7, stun: 1.8, mastery: 50 }, { name: 'Blast Off', energy: 25, cooldown: 7.5, power: 0, shape: 'fly', mastery: 75 }] },
   spin: { kind: 'melee', icon: 'spin', name: 'Spin', rarity: 'Common', text: 'A fruit that never stands still.', color: '#9ff0dc', glow: null, fist: 11, price: 7500, keys: 'ZFXC', abilities: [
     { name: 'Razor Wind', energy: 15, cooldown: 7.5, power: .75, hits: 5, shape: 'blades', range: 18, size: .7, push: 1, stun: .8, hold: 1.5, mastery: 1 }, { name: 'Helicopter Flight', energy: 50, cooldown: 7.5, power: 0, shape: 'fly', slow: 3.2, mastery: 25 }, { name: 'Tornado Assault', energy: 25, cooldown: 11, power: .8, hits: 5, shape: 'tornado', range: 11, size: 1.9, push: 2, stun: 1.2, mastery: 50 }, { name: 'Air Slasher', energy: 35, cooldown: 14.25, power: .7, hits: 6, last: 2.8, shape: 'slasher', range: 11, size: .75, push: 5, stun: .6, mastery: 90 }] },
   cutlass: { kind: 'sword', name: 'Sailor\'s Cutlass', rarity: 'Common', text: 'Plain, sharp and always at your hip.', color: '#e8f2ff', damage: 20, price: 1000, model: {} },
@@ -32,12 +33,14 @@ export const FRUITS = Object.keys(ITEMS).filter(id => ITEMS[id].kind === 'melee'
 /* How a bandit punches. Seconds: windup before the blow, window in which it can land, cooldown after punches 1 to 4, finisher after punch 5, reset: a pause this long starts the combo again.
    reach: metres. knockback: metres per second you are thrown by punch 5 only, for knockTime seconds. */
 const BRAWL = { hits: 5, windup: .5, window: .14, cooldown: .64, finisher: 1.65, reset: 2.6, reach: 1.6, knockback: 9, knockTime: .3 }, SMASH = { ...BRAWL, windup: .6, cooldown: .75, reach: 1.9 }, CRUSH = { ...BRAWL, windup: .75, window: .18, cooldown: .8, finisher: 2, reach: 2.7, knockback: 12 };
-// aggro: how close you get before they attack. drops: [item, chance]. scale: size. ape: which body, hunch: how far it leans on its arms. boss: its respawn is counted down on a sign. respawn: seconds, 12 without
+// aggro: how close you get before they attack. drops: [item, chance]. scale: size. ape: which body, hunch: how far it leans on its arms. boss: its respawn is counted down on a sign, blows cannot stop its attacks, and slam is its special move. respawn: seconds, 12 without
+/* The rhythm of your own blows. string: this many blows make a combo, the last one throws back (sword: 3). shove: metres per second. lag: seconds before you can strike again after the last blow. reset: a pause this long starts a new combo. stun: how long a fruit's punches and swords hold an enemy; plain fists never do. */
+export const M1 = { string: 4, sword: 3, shove: 8.5, lag: .75, reset: 1.1, stun: .42 };
 export const ENEMIES = {
   bandit: { name: 'Bandit', level: 5, hp: 175, damage: 8, exp: 12, aggro: 10, combo: BRAWL, drops: [['cloth', .35], ['bandana', .08]] },
   monkey: { name: 'Monkey', level: 14, hp: 170, damage: 7, exp: 40, aggro: 9, combo: BRAWL, drops: [], ape: 'monkey', hunch: .32, scale: .84 },
-  gorilla: { name: 'Gorilla', level: 20, hp: 220, damage: 9.8, exp: 80, aggro: 9, combo: SMASH, drops: [], ape: 'gorilla', hunch: .5, scale: 1.2 },
-  gorillaKing: { name: 'The Gorilla King', level: 25, hp: 950, damage: 19.6, exp: 600, aggro: 12, combo: CRUSH, drops: [], ape: 'king', hunch: .46, scale: 1.95, boss: true, respawn: 60 },
+  gorilla: { name: 'Gorilla', level: 20, hp: 220, damage: 13.9, exp: 80, aggro: 9, combo: SMASH, drops: [], ape: 'gorilla', hunch: .5, scale: 1.2 },
+  gorillaKing: { name: 'The Gorilla King', level: 25, hp: 950, damage: 27.7, exp: 600, aggro: 12, combo: CRUSH, drops: [], ape: 'king', hunch: .46, scale: 1.95, boss: true, respawn: 60, slam: { every: 9, reach: 5.5, windup: 1.08, damage: 40, stun: .8 } },
 };
 export const QUESTS = {
   bandits: { name: 'Bandit Trouble', giver: 'Quest Giver', level: 1, enemy: 'bandit', count: 5, exp: 300, cash: 350 },
@@ -46,7 +49,9 @@ export const QUESTS = {
   gorillaKing: { name: 'The Gorilla King (Boss)', giver: 'Adventurer', level: 20, enemy: 'gorillaKing', count: 1, exp: 9500, cash: 2000 },
 };
 // Islands that open at a level; the player is told when they get there.
-export const ISLES = { rookie: { name: 'Rookie Island', sea: 1 }, jungle: { name: 'Jungle Island', sea: 1 } }, UNLOCKS = { 10: 'Jungle Island' };
+export const ISLES = { rookie: { name: 'Rookie Island', sea: 1, music: 'rookie-island' }, port: { name: 'The Port', sea: 1, music: 'the-port' }, jungle: { name: 'Jungle Island', sea: 1, music: 'jungle-island' } }, UNLOCKS = { 10: 'Jungle Island' };
+/** Silver Chests: Beli inside, and how many seconds until the chest is back. */
+export const CHEST = { min: 250, max: 1695, wait: 180 };
 /** Deep water: whoever has eaten a fruit loses this share of full health per second. */
 export const DROWN = .25;
 export const SHOPS = { 'Sword Seller': ['cutlass', 'tidecape'], 'Fruit Seller': ['rocket', 'spin', 'ember'] };

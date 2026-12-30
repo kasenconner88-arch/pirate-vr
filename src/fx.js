@@ -1,0 +1,85 @@
+import * as THREE from 'three';
+import { canvasTex } from './environment.js';
+import { ground } from './island.js';
+import { wind } from './nature.js';
+// What every effect is made of. All particles are one draw call: each one gets its start, speed, colours and life once, and the graphics chip moves it from then on.
+// Shock rings, domes, columns, arcs, scorch marks and flashes are a small pool of meshes with drawn shaders. Which ability uses what stands in skills.js.
+const { sin, cos, PI, min, max, random, hypot } = Math, V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), MAX = 2200, col = new THREE.Color(), tint = (c, to = col) => to.set(c).convertLinearToSRGB(); // these shaders write straight to the screen
+/** Particle pictures: soft light, smoke, a tongue of flame, a streak along the flight, a four-pointed star, a rock, a leaf, a shard. */
+export const TILE = { glow: 0, smoke: 1, flame: 2, streak: 3, star: 4, rock: 5, leaf: 6, shard: 7 };
+let atlas; const paint = () => atlas ||= canvasTex(512, 256, (g) => {
+  const at = (i, fn) => { g.save(); g.translate(i % 4 * 128 + 64, (i >> 2) * 128 + 64); fn(); g.restore(); }, blob = (x, y, r, a = 1, hard = .2) => { const q = g.createRadialGradient(x, y, r * hard, x, y, r); q.addColorStop(0, `rgba(255,255,255,${a})`); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }, poly = (p) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fill(); };
+  at(0, () => { blob(0, 0, 60, 1, 0); blob(0, 0, 26, 1, .1); });
+  at(1, () => { for (const [x, y, r] of [[-18, 10, 34], [16, 14, 34], [0, -14, 36], [-24, -14, 24], [26, -10, 26], [0, 8, 34]]) blob(x, y, r, .62, .1); g.globalCompositeOperation = 'source-atop'; const q = g.createLinearGradient(0, -30, 0, 50); q.addColorStop(0, 'rgba(255,255,255,.4)'); q.addColorStop(1, 'rgba(120,120,130,.42)'); g.fillStyle = q; g.fillRect(-64, -64, 128, 128); });
+  at(2, () => { g.fillStyle = 'rgba(255,255,255,.55)'; g.beginPath(); g.moveTo(-4, -58); g.bezierCurveTo(10, -26, 40, -8, 30, 28); g.bezierCurveTo(24, 58, -26, 58, -32, 26); g.bezierCurveTo(-36, 0, -10, -18, -4, -58); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(2, -22); g.bezierCurveTo(10, 0, 22, 10, 17, 32); g.bezierCurveTo(10, 50, -14, 50, -18, 30); g.bezierCurveTo(-20, 14, -2, 2, 2, -22); g.fill(); });
+  at(3, () => { const q = g.createLinearGradient(0, -60, 0, 60); q.addColorStop(0, 'rgba(255,255,255,0)'); q.addColorStop(.75, 'rgba(255,255,255,.9)'); q.addColorStop(.9, '#fff'); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.beginPath(); g.moveTo(0, -60); g.quadraticCurveTo(15, 40, 0, 60); g.quadraticCurveTo(-15, 40, 0, -60); g.fill(); });
+  at(4, () => { g.fillStyle = '#fff'; g.beginPath(); for (let i = 0; i < 4; i++) { const a = i * PI / 2; g.lineTo(sin(a) * 60, -cos(a) * 60); g.quadraticCurveTo(0, 0, sin(a + PI / 2) * 60, -cos(a + PI / 2) * 60); } g.fill(); blob(0, 0, 26, .9, 0); });
+  at(5, () => { g.fillStyle = '#9a9a9a'; poly([[-34, 20], [-28, -22], [4, -40], [36, -14], [30, 28], [-4, 40]]); g.fillStyle = '#fff'; poly([[-28, -22], [4, -40], [12, -8], [-14, 4]]); g.fillStyle = '#5c5c5c'; poly([[12, -8], [36, -14], [30, 28], [-4, 40]]); });
+  at(6, () => { g.fillStyle = '#fff'; g.beginPath(); g.moveTo(0, -46); g.quadraticCurveTo(34, -4, 0, 46); g.quadraticCurveTo(-34, -4, 0, -46); g.fill(); g.strokeStyle = 'rgba(90,90,90,.7)'; g.lineWidth = 4; g.beginPath(); g.moveTo(0, -40); g.lineTo(0, 52); g.stroke(); });
+  at(7, () => { g.fillStyle = '#d8d8d8'; poly([[0, -56], [20, 4], [0, 56], [-20, 4]]); g.fillStyle = '#fff'; poly([[0, -56], [20, 4], [0, 12]]); g.fillStyle = '#a4a4a4'; poly([[0, 12], [0, 56], [-20, 4]]); });
+}, false);
+const NOISE = 'float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+1.),f.x),f.y);}float fb(vec2 p){return ns(p)*.55+ns(p*2.1+3.7)*.3+ns(p*4.3+9.1)*.15;}';
+// k: age from 0 to 1. a: colour in the hot parts, b: colour at the edges. Every shader returns light in rgb and cover in a (0 only adds light).
+const DRAW = {
+  ring: 'float r=length(u-.5)*2.,an=atan(u.y-.5,u.x-.5),w=.05+.3*(1.-k)*(1.-k);float e=smoothstep(1.,.965,r+.035*fb(vec2(an*5.,k*3.)))*smoothstep(1.-w-.18,1.-w*.25,r);float f=e*(1.-k)*(.55+.75*fb(vec2(an*9.,r*6.-k*7.)));o=vec4(mix(b,a,smoothstep(.86,.98,r))*f*1.5,f*solid);',
+  dust: 'float r=length(u-.5)*2.,an=atan(u.y-.5,u.x-.5);float n=fb(vec2(an*7.,r*5.-k*5.));float f=smoothstep(1.,.8,r+n*.22)*smoothstep(.45,.85,r)*(1.-k)*(1.-k*.4)*smoothstep(.25,.6,n+.2);o=vec4(mix(b,a,n)*f*.8,f*.8);',
+  dome: 'float fr=pow(1.-abs(dot(normalize(N),normalize(E))),2.2);float n=fb(vec2(u.x*14.,u.y*9.-k*4.));float f=(fr*1.3+.1*smoothstep(.55,.7,n))*(1.-k)*(1.-k)*.45;o=vec4(mix(b,a,fr)*f,f*solid*.6);',
+  ball: 'float n=fb(vec2(u.x*10.+k*2.,u.y*8.-k*9.)),fr=1.-abs(dot(normalize(N),normalize(E)));float f=smoothstep(k*1.25-.25,k*1.25+.05,n+.12)*(1.-k*k)*smoothstep(1.,.45,fr+n*.5-.22);o=vec4((mix(a*1.12,mix(a*vec3(1.,.72,.35),b,smoothstep(.35,1.,fr+n*.3)),smoothstep(.1,.7,fr*.8+n*.55)))*f,f);',
+  column: 'float n=fb(vec2(u.x*16.+sk,u.y*2.6-tm*3.2));float f=smoothstep(.34+u.y*.42,.75+u.y*.3,n+.22*(1.-u.y))*smoothstep(0.,.06,u.y)*smoothstep(1.,.55,u.y)*smoothstep(1.,.6,k)*smoothstep(0.,.1,k);o=vec4(mix(b,a,smoothstep(.45,.8,n+.12-u.y*.4))*f*1.05,f*max(solid,.45));',
+  light: 'float n=.35+.65*pow(ns(vec2(u.x*26.,sk)),1.6);float f=n*pow(1.-u.y,1.35)*smoothstep(1.,.45,k)*smoothstep(0.,.08,k);o=vec4(mix(b,a,n)*f*.62,0.);',
+  funnel: 'float s=.5+.5*sin(u.x*25.13+u.y*11.-tm*22.),n=fb(vec2(u.x*9.-tm*2.,u.y*4.));float f=(pow(s,4.)*.75+.35*smoothstep(.5,.8,n))*smoothstep(0.,.12,u.y)*smoothstep(1.,.72,u.y)*smoothstep(1.,.75,k)*smoothstep(0.,.12,k);o=vec4(mix(b,a,s)*f,f*solid*.5);',
+  arc: 'float x=u.x,h=k*1.7;float f=smoothstep(h-.75,h-.1,x)*smoothstep(h+.02,h-.04,x)*sin(3.1416*clamp(x,0.,1.));float w=abs(u.y-.5)*2.;float body=smoothstep(f,f*.55,w)*step(.02,f);o=vec4(mix(b,a,smoothstep(f*.42,0.,w))*body*1.15,body*solid);',
+  scorch: 'vec2 q=(u-.5)*2.;float r=length(q),an=atan(q.y,q.x),n=fb(q*3.2+sk);float s=smoothstep(1.,.35,r+n*.45);float cr=smoothstep(.06,.0,abs(fract(an*1.91+n*1.3+sk)-.5)-.02*(1.-r))*smoothstep(1.,.2,r);float hot=smoothstep(.55,0.,k);o=vec4(a*(cr*1.4+.35*smoothstep(.5,0.,r+n*.3))*hot*s,s*.72*smoothstep(1.,.7,k));',
+  crack: 'vec2 q=(u-.5)*2.;float r=length(q),an=atan(q.y,q.x),n=fb(q*4.+sk);float c=smoothstep(.10*(1.-r)+.02,.0,abs(fract(an*1.5915+n*.9+sk)-.5)*r*1.5)*smoothstep(1.,.5,r+n*.2);float s=smoothstep(.75,.1,r+n*.5)*.35;o=vec4(a*c*.8*smoothstep(.4,0.,k),max(c*.85,s)*smoothstep(1.,.7,k));',
+  flash: 'vec2 q=(u-.5)*2.;float r=length(q),an=atan(q.y,q.x);float sp=pow(abs(cos(an*spk+sk)),6.)*.62+pow(abs(cos(an*(spk+2.)+sk*2.3)),12.)*.38;float e=(1.-k*.55)*(.34+.66*sp);float f=smoothstep(e,e*.35,r)*(1.-k);float c=smoothstep(.42,.05,r)*(1.-k);o=vec4(mix(b,a,smoothstep(e,e*.4,r))*f*1.3+vec3(c),f*solid);',
+  reticle: 'vec2 q=(u-.5)*2.;float r=length(q),an=atan(q.y,q.x)+tm*2.;float f=smoothstep(.06,.03,abs(r-.93))+smoothstep(.05,.02,abs(r-(.9-.8*k)))*.8+smoothstep(.035,.015,min(abs(q.x),abs(q.y)))*step(.25,r)*step(r,.72)+smoothstep(.09,.05,r);f*=step(-.35,cos(an*4.))*.5+.5;f*=smoothstep(1.,.92,k);o=vec4(a*f,f*.25);',
+  slash: 'float x=u.x*2.-1.,w=abs(u.y-.5)*2.,e=(1.-x*x)*(1.-k*k);float f=smoothstep(e,e*.4,w)*step(.01,e);o=vec4(mix(b,vec3(1.),smoothstep(e*.6,0.,w))*f*1.3*(1.-k),f*(1.-k)*solid);',
+};
+const plane = new THREE.PlaneGeometry(2, 2), flat = () => plane.clone().rotateX(-PI / 2), GEO = {
+  ring: flat, dust: flat, scorch: flat, crack: flat, reticle: flat, flash: () => plane, slash: () => new THREE.PlaneGeometry(2, .3),
+  dome: () => new THREE.SphereGeometry(1, 32, 16), ball: () => new THREE.SphereGeometry(1, 28, 18), column: () => new THREE.CylinderGeometry(1.12, .92, 1, 40, 1, true).translate(0, .5, 0), light: () => new THREE.CylinderGeometry(1.5, .7, 1, 36, 1, true).translate(0, .5, 0), funnel: () => new THREE.CylinderGeometry(1, .28, 1, 36, 6, true).translate(0, .5, 0),
+  arc: () => { const g = new THREE.PlaneGeometry(1, 1, 40, 1), p = g.attributes.position, u = g.attributes.uv; for (let i = 0; i < p.count; i++) { const a = u.getX(i) * PI * 1.55, r = .82 + u.getY(i) * .26; p.setXYZ(i, sin(a) * r, (u.getY(i) - .5) * .16, cos(a) * r); } return g; },
+}, COUNT = { ring: 8, dust: 6, scorch: 6, crack: 4, reticle: 5, flash: 6, slash: 8, dome: 4, ball: 5, column: 12, light: 2, funnel: 2, arc: 12 };
+const pick = ([a, b]) => a + (b - a) * random();
+export class Fx {
+  constructor(parent) {
+    this.t = 0; this.n = 0; this.late = []; const g = this.g = new THREE.InstancedBufferGeometry(), base = new THREE.PlaneGeometry(1, 1); g.index = base.index; g.setAttribute('position', base.attributes.position); g.setAttribute('uv', base.attributes.uv); g.instanceCount = MAX;
+    for (const k of ['p', 'v', 'c0', 'c1', 'd', 'e']) { const a = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(`a_${k}`, a); this[k] = a; }
+    // p: start, birth. v: speed, life. c0/c1: colours, size at start and end. d: drag, gravity, spin, picture. e: floor, cover, stretch, wander
+    this.cloud = new THREE.Mesh(g, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { map: { value: paint() }, t: { value: 0 } }, vertexShader: `attribute vec4 a_p,a_v,a_c0,a_c1,a_d,a_e;uniform float t;varying vec2 u;varying vec4 c;varying float cover;
+void main(){float age=t-a_p.w,k=age/a_v.w;if(age<0.||k>=1.){gl_Position=vec4(2.,2.,2.,1.);return;}float dr=max(a_d.x,.01),e=(1.-exp(-dr*age))/dr;vec3 p=a_p.xyz+a_v.xyz*e;p.y-=.5*a_d.y*age*age;float s=float(gl_InstanceID);p+=a_e.w*age*vec3(sin(age*5.+s),.6*sin(age*4.+s*1.7),cos(age*4.4+s*2.3));bool down=p.y<a_e.x;p.y=max(p.y,a_e.x);
+vec4 m=viewMatrix*vec4(p,1.);float z=mix(a_c0.w,a_c1.w,1.-(1.-k)*(1.-k));vec2 q=position.xy;float a=a_d.z*(down?0.:age)+s*2.4;if(a_e.z>0.){vec3 w=mat3(viewMatrix)*(a_v.xyz*exp(-dr*age)-vec3(0.,a_d.y*age,0.));vec2 dd=normalize(w.xy+vec2(1e-4));float l=1.+a_e.z*min(3.,length(w)*.25);q=vec2(q.x*.5,q.y*l);q=vec2(q.x*dd.y+q.y*dd.x,-q.x*dd.x+q.y*dd.y);}else if(a_d.w!=2.){float ca=cos(a),sa=sin(a);q=mat2(ca,sa,-sa,ca)*q;}
+m.xyz*=1.-min(.4,z*.45/length(m.xyz));m.xy+=q*z;gl_Position=projectionMatrix*m;u=vec2((mod(a_d.w,4.)+uv.x)*.25,1.-(floor(a_d.w/4.)+1.-uv.y)*.5);float f=smoothstep(0.,.08,k)*smoothstep(1.,.45,k)*smoothstep(.15,.9,-m.z);c=vec4(mix(a_c0.rgb,a_c1.rgb,smoothstep(0.,.7,k)),f);cover=a_e.y;}`, fragmentShader: 'uniform sampler2D map;varying vec2 u;varying vec4 c;varying float cover;void main(){vec4 m=texture2D(map,u);float a=m.a*c.a;if(a<.004)discard;gl_FragColor=vec4(c.rgb*m.rgb*a,a*cover);}' })); this.cloud.frustumCulled = false; this.cloud.renderOrder = 8;
+    this.pool = {}; this.root = new THREE.Group(); parent.add(this.root); this.root.add(this.cloud);
+    for (const k in COUNT) { const geo = GEO[k](); this.pool[k] = Array.from({ length: COUNT[k] }, () => { const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { lift: { value: ['ring', 'dust', 'reticle'].includes(k) ? .45 : k === 'scorch' || k === 'crack' ? .16 : 0 }, /* metres towards your eye: uneven ground must not cut pieces out of a flat ring */ k: { value: 0 }, tm: { value: 0 }, sk: { value: 0 }, spk: { value: 4 }, solid: { value: 0 }, a: { value: new THREE.Color() }, b: { value: new THREE.Color() } }, vertexShader: 'uniform float lift;varying vec2 u;varying vec3 N,E;void main(){u=uv;vec4 m=modelViewMatrix*vec4(position,1.);N=normalMatrix*normal;E=-m.xyz;m.xyz*=1.-min(.4,lift/length(m.xyz));gl_Position=projectionMatrix*m;}', fragmentShader: `varying vec2 u;varying vec3 N,E;uniform float k,tm,sk,spk,solid;uniform vec3 a,b;${NOISE}void main(){vec4 o=vec4(0.);${DRAW[k]}gl_FragColor=o*smoothstep(.25,2.2,E.z);}` })); m.visible = false; m.frustumCulled = false; m.renderOrder = k === 'scorch' || k === 'crack' ? 2 : 6; this.root.add(m); return m; }); }
+  }
+  /** Compiles everything and uploads it before the first fight, so no ability stutters the first time. */
+  warm(renderer, scene, camera) { const all = Object.values(this.pool).map(l => l[0]); all.forEach(m => { m.visible = true; }); renderer.compile(scene, camera); all.forEach(m => { m.visible = false; }); }
+  /** n particles. p: centre, r: how far around it they start (y: how high), dir + v: direction and speed range, spread: how wide (1 = everywhere), up: extra lift, life and size: ranges or [start, end], delay: seconds until they start. */
+  burst({ n = 10, p, r = 0, y = 0, dir, v = [1, 3], spread = 1, up = 0, life = [.4, .8], size = .1, grow = 1, c0 = '#fff', c1 = c0, tile = 'glow', drag = 2, g = 0, spin = 0, cover = 0, stretch = 0, wander = 0, delay = 0, floor = -99, disc = false, swirl = 0 }) {
+    const i0 = this.n, D = V(), [r0, g0, b0] = tint(c0).toArray(), [r1, g1, b1] = tint(c1).toArray(), t = TILE[tile];
+    for (let j = 0; j < n; j++) {
+      const i = this.n; this.n = (i + 1) % MAX; const a = random() * 2 * PI, h = disc ? 0 : random() * 2 - 1, q = Math.sqrt(1 - h * h); D.set(sin(a) * q, h, cos(a) * q); const w = r * (disc ? .75 + random() * .25 : Math.cbrt(random())), x = p.x + D.x * w, yy = p.y + (disc ? 0 : D.y * w) + random() * y, z = p.z + D.z * w;
+      if (dir) D.multiplyScalar(spread).add(dir).normalize(); const s = pick(v), vx = D.x * s + D.z * swirl, vz = D.z * s - D.x * swirl, S = size * (.7 + random() * .6), l = pick(life);
+      this.p.setXYZW(i, x, yy, z, this.t + (typeof delay === 'number' ? delay : pick(delay))); this.v.setXYZW(i, vx, D.y * s + up * (.6 + random() * .8), vz, l); this.c0.setXYZW(i, r0, g0, b0, S); this.c1.setXYZW(i, r1, g1, b1, S * grow); this.d.setXYZW(i, drag, g, spin * (random() - .5) * 2, t); this.e.setXYZW(i, floor, cover, stretch, wander);
+    }
+    const m = i0 + n; for (const k of [this.p, this.v, this.c0, this.c1, this.d, this.e]) { k.addUpdateRange(i0 * 4, min(n, MAX - i0) * 4); if (m > MAX) k.addUpdateRange(0, (m - MAX) * 4); k.needsUpdate = true; }
+  }
+  /** One of the drawn shapes. size: [start, end] or a number, tall: height or [start, end], a: hot colour, b: edge colour, solid: 0 adds light, 1 covers what is behind. */
+  shape(kind, { p, size = 1, tall = 1, life = .5, a = '#fff', b = a, solid = 0, yaw = 0, tilt = 0, roll = 0, spin = 0, delay = 0, spikes = 4, ease = 3, rise = 0, follow }) {
+    if (delay) { this.after(delay, () => this.shape(kind, { p, size, tall, life, a, b, solid, yaw, tilt, roll, spin, spikes, ease, rise, follow })); return null; } const l = this.pool[kind], m = l.find(q => !q.visible) || l.reduce((x, y) => x.k > y.k ? x : y), u = m.material.uniforms;
+    Object.assign(m, { k: 0, life, from: [size].flat(), high: [tall].flat(), spin, ease, rise, follow, at: V(p.x, p.y, p.z), bill: kind === 'flash' }); m.position.copy(m.at); m.rotation.set(tilt, yaw, roll, 'YXZ'); tint(a, u.a.value); tint(b, u.b.value); u.solid.value = solid; u.sk.value = random() * 9; u.spk.value = spikes; u.k.value = 0; m.visible = true; this.#pose(m); return m;
+  }
+  #pose(m) { const e = 1 - (1 - m.k) ** m.ease, s = m.from[0] + ((m.from[1] ?? m.from[0]) - m.from[0]) * e, h = m.high[0] + ((m.high[1] ?? m.high[0]) - m.high[0]) * e; m.scale.set(max(.001, s), max(.001, m.geometry.type === 'CylinderGeometry' ? h : s), max(.001, s)); }
+  after(delay, fn) { this.late.push([this.t + delay, fn]); }
+  /** Pushes grass and leaves away for a moment. */
+  gale(p, r, k = 1) { wind.blast.value.set(p.x, p.z, r, k); }
+  /** Where the ground is under p. */
+  floor(p) { return ground(p.x, p.z, p.y + .5); }
+  update(dt, camera) {
+    this.t += dt; this.cloud.material.uniforms.t.value = this.t; wind.blast.value.w *= Math.exp(-3.2 * dt); if (this.late.length) { const due = this.late.filter(l => l[0] <= this.t); if (due.length) { this.late = this.late.filter(l => l[0] > this.t); for (const l of due) l[1](); } }
+    for (const k in this.pool) for (const m of this.pool[k]) if (m.visible) { m.k += dt / m.life; if (m.k >= 1) { m.visible = false; continue; } const u = m.material.uniforms; u.k.value = m.k; u.tm.value = this.t; if (m.follow) m.position.copy(m.follow).add(m.at); else if (m.rise) m.position.y = m.at.y + m.rise * m.k * m.life; if (m.spin) m.rotateY(m.spin * dt); if (m.bill) camera.getWorldQuaternion(m.quaternion).multiply(Z.setFromAxisAngle(AX, u.sk.value)); this.#pose(m); }
+  }
+  dispose() { this.root.removeFromParent(); this.g.dispose(); this.cloud.material.dispose(); for (const l of Object.values(this.pool)) { l[0].geometry.dispose(); l.forEach(m => m.material.dispose()); } }
+}
+const Z = new THREE.Quaternion(), AX = V(0, 0, 1);

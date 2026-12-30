@@ -10,12 +10,12 @@ const HIP = .905, ANKLE = .09, UP = V(0, 1, 0), t0 = V(), t1 = V(), t2 = V(), t3
 const SWINGS = [ // right arm for each cut: [upper x, upper z, elbow, wrist, chest twist] at wind-up, contact and follow-through
   [[2.5, .55, 1.3, .5, -.55], [1.25, .1, .2, 0, .25], [.35, -.65, .45, -.4, .7]], [[1.2, -.95, 1.2, 0, .75], [1.45, .2, .15, 0, 0], [1.1, 1.0, .5, 0, -.7]], [[.2, .5, .7, -.3, -.4], [1.4, .1, .15, 0, .1], [2.6, -.2, .5, .6, .35]],
 ];
-const PUNCH = [[-.55, .35, 2.05, 0, -.45], [1.5, .02, .08, 0, .5], [1.1, .15, .7, 0, .2]];
+const PUNCH = [[-.55, .35, 2.05, 0, -.45], [1.5, .02, .08, 0, .5], [1.1, .15, .7, 0, .2]], HOOK = [[.5, 1.45, 1.5, 0, -.7], [1.5, .35, 1.35, 0, .75], [1.4, -.55, 1.5, 0, .95]], UPPER = [[-.85, .25, 1.9, 0, -.65], [1.75, .05, 1.25, 0, .5], [2.75, .1, .75, 0, .7]], COMBO = [PUNCH, PUNCH, HOOK, UPPER];
 const free = (o) => o.traverse(m => { m.geometry?.type !== undefined && !m.isSprite && m.geometry.dispose(); m.material?.dispose(); });
 let blob;
-// Wind you can see: a disc over each hand for flying, a funnel around the body for a tornado.
+// Wind you can see: a disc over each hand for flying.
 const wind = { value: 0 }, windy = (alpha) => new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { t: wind }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `varying vec2 u;uniform float t;void main(){float a=${alpha};gl_FragColor=vec4(vec3(.62,1.,.88)*a,1.);}` });
-let gust; const makeGust = () => { gust ||= { disc: new THREE.CircleGeometry(.62, 40).rotateX(-PI / 2), blades: windy('(.25+.75*pow(abs(sin(atan(u.y-.5,u.x-.5)*2.+t*31.)),6.))*smoothstep(.5,.42,length(u-.5))*.75'), funnel: new THREE.CylinderGeometry(1.7, .45, 2.5, 32, 6, true).translate(0, 1.25, 0), swirl: windy('pow(.5+.5*sin(u.x*18.85+u.y*9.-t*24.),3.)*smoothstep(0.,.2,u.y)*smoothstep(1.,.75,u.y)*.55') }; const g = new THREE.Group(); g.add(new THREE.Mesh(gust.disc, gust.blades), new THREE.Mesh(gust.disc, gust.blades), new THREE.Mesh(gust.funnel, gust.swirl)); g.children.forEach(m => { m.frustumCulled = false; }); return g; };
+let gust; const makeGust = () => { gust ||= { disc: new THREE.CircleGeometry(.62, 40).rotateX(-PI / 2), blades: windy('(.25+.75*pow(abs(sin(atan(u.y-.5,u.x-.5)*2.+t*31.)),6.))*smoothstep(.5,.42,length(u-.5))*.75') }; const g = new THREE.Group(); g.add(new THREE.Mesh(gust.disc, gust.blades), new THREE.Mesh(gust.disc, gust.blades)); g.children.forEach(m => { m.frustumCulled = false; }); return g; };
 export class Avatar {
   constructor(look, { ground = () => 0, sheet = 512, local = false } = {}) {
     this.ground = ground; this.root = new THREE.Group(); this.root.rotation.order = 'YXZ'; this.downed = false; this.fall = 0; this.flinch = 0; this.pos = V(); this.yaw = 0; this.scale = 1; this.phase = Math.random(); this.speed = 0; this.vel = V(); this.last = null; this.flip = 0; this.t = Math.random() * 9; this.dip = 0; this.dipV = 0; this.airK = 0; this.air = false; this.swing = null; this.combo = 0; this.stance = null; this.local = local; this.sheet = sheet; this.run = 0;
@@ -26,13 +26,16 @@ export class Avatar {
   setSword(model) { const old = this.sword; this.sword = buildSword(model); this.sword.visible = old.visible; this.sword.position.copy(old.position); old.removeFromParent(); free(old); this.b.handR.add(this.sword); }
   /** Replaces everything worn. parts come from gear.js. */
   wear(parts) { for (const p of this.gear) { p.object.removeFromParent(); free(p.object); } this.gear = parts; for (const p of parts) this.b[p.bone].add(p.object); }
-  punch(dur = .34) { if (this.swing && this.swing.t < this.swing.dur * .7) return false; this.swing = { t: 0, dur, m: PUNCH, side: this.combo++ % 2 ? -1 : 1 }; return true; }
+  /** step: which blow of a combo of four: straight, straight, hook, uppercut. */
+  punch(dur = .34, step = this.combo % 2) { if (this.swing && this.swing.t < this.swing.dur * .7) return false; this.combo++; this.swing = { t: 0, dur, m: COMBO[step], side: step % 2 ? -1 : 1, step }; return true; }
+  /** Plays a whole-body move from skills.js: { time, pose }. */
+  perform({ time, pose }) { this.move = { t: 0, dur: time, keys: pose }; this.swing = null; }
   place(x, y, z, yaw) { this.pos.set(x, y, z); this.yaw = yaw; this.last = null; }
-  attack(dur = .5) { if (this.sword.visible && (!this.swing || this.swing.t > .3)) { this.swing = { t: 0, dur, m: SWINGS[this.combo++ % 3] }; return true; } }
+  attack(dur = .5) { if (this.sword.visible && (!this.swing || this.swing.t > .3)) { const step = this.combo++ % 3; this.swing = { t: 0, dur, m: SWINGS[step], step }; return true; } }
   home(f, o) { const c = cos(this.yaw), s = sin(this.yaw), x = f.s * .1 * this.scale; o.set(this.pos.x + c * x, 0, this.pos.z - s * x); o.y = this.ground(o.x, o.z, this.pos.y); return o; }
   /** tracked: { head:{p,q}, hands:{R:{p,q,curl},L:...} } in world space, or null when nobody is wearing a headset. */
   update(dt, tracked = null) {
-    if (!dt) return; const S = this.scale, b = this.b, root = this.root; this.t += dt; this.model.group.rotation.y = 0; root.scale.setScalar(S);
+    if (!dt) return; const S = this.scale, b = this.b, root = this.root; this.t += dt; this.model.group.rotation.y = 0; this.model.group.visible = !this.faded; root.scale.setScalar(S);
     if (!this.last || hypot(this.pos.x - this.last.x, this.pos.z - this.last.z) > 3) { this.last = this.pos.clone(); this.vel.set(0, 0, 0); for (const f of this.feet) { this.home(f, f.p); f.yaw = this.yaw; f.down = true; f.k = 1; } }
     t0.set((this.pos.x - this.last.x) / dt, 0, (this.pos.z - this.last.z) / dt); this.vel.lerp(t0, damp(12, dt)); this.last.copy(this.pos); const v = this.speed = hypot(this.vel.x, this.vel.z) / S, run = this.run = ss(2.4, 4.2, v);
     this.#feet(dt, v, run); this.shade.position.y = (this.ground(this.pos.x, this.pos.z, this.pos.y) - this.pos.y) / S + .025;
@@ -40,21 +43,21 @@ export class Avatar {
     this.dipV += (-170 * this.dip - 17 * this.dipV) * dt; this.dip += this.dipV * dt; const move = ss(.2, 1.2, v), ph = this.phase * 2 * PI, A = this.airK;
     this.fall = min(1, max(0, this.fall + (this.downed ? 2.4 : -3) * dt)); this.flinch *= exp(-9 * dt); const down = this.fall * this.fall; root.position.copy(this.pos); root.position.y += down * .13 * S; root.rotation.set(down * PI / 2 + this.flip, this.yaw, 0); if (this.flip) root.position.add(t0.set(0, HIP * S, 0)).sub(t0.applyEuler(root.rotation)); /* a flip turns around the hips */ const c = cos(this.yaw), s = sin(this.yaw), fwd = (-this.vel.x * s - this.vel.z * c) / S, side = (this.vel.x * c - this.vel.z * s) / S;
     // pelvis
-    let hy = HIP - .004 - .028 * move - .035 * run + (1 - A) * move * mix(.016, .035, run) * cos(ph * 2 + (run > .5 ? PI : 0)) + this.dip + sin(this.t * 1.7) * .003 - (this.sword.visible && !tracked ? .035 * (1 - move) : 0) - this.hunch * .22, hx = 0, hz = 0, neck = null;
+    let hy = HIP - .004 - .028 * move - .035 * run + (1 - A) * move * mix(.016, .035, run) * cos(ph * 2 + (run > .5 ? PI : 0)) + this.dip + sin(this.t * 1.7) * .003 - (this.sword.visible && !tracked ? .035 * (1 - move) : 0) - this.hunch * .22 - (this.actK = this.move ? keyed(this, dt) : null, this.actK ? this.actK[9] * this.actK.w : 0), hx = 0, hz = 0, neck = null;
     if (tracked) { t1.set(0, -(EYE - 1.455), .085).applyQuaternion(tracked.head.q).multiplyScalar(S).add(tracked.head.p); neck = root.worldToLocal(root.updateMatrixWorld() || t1.clone()); const d = 1.455 - neck.y; hy = min(hy, HIP - max(0, d) * .92); hz = max(0, d) * .32; hx = neck.x * .3; hz += neck.z * .3; }
     for (const f of this.feet) if (f.down && !this.air && !this.fall) { root.worldToLocal(t1.copy(f.p)); const dx = t1.x - hx - f.s * .086, dz = t1.z - hz, L = (LEG[0] + LEG[1]) * .995, r = L * L - dx * dx - dz * dz, reach = t1.y + ANKLE + f.heel + Math.sqrt(max(.04, r)) + .02; hy = min(hy, max(.35, reach)); }
     b.hips.position.set(hx, hy, hz); const tw = move * mix(.12, .2, run) * sin(ph); b.hips.rotation.set(-run * .1 - ss(0, .5, .92 - hy) * .25 * (tracked ? 1 : 0), tw * .6, move * .03 * sin(ph));
     // spine and head
     let lean = -.04 * move - .2 * run * Math.sign(fwd || 1) - A * .08 + this.dip * 1.4, roll = -side * .02, twist = -tw * 1.5; const breath = sin(this.t * 1.7) * .012, sw = this.swing; let cut = null;
     if (sw) { sw.t += dt; const k = sw.t / sw.dur; if (k >= 1) this.swing = null; else cut = pose(sw.m, k); if (cut) { twist += cut[4] * (sw.side || 1); lean -= .12; } }
-    lean += this.flinch * .4 - this.hunch;
+    if (this.actK) { twist += this.actK[7] * this.actK.w; lean -= this.actK[8] * this.actK.w; } lean += this.flinch * .4 - this.hunch;
     if (neck) { const h = t2.set(hx, hy, hz), y = max(.2, neck.y - h.y); lean = -Math.atan2(-(neck.z - h.z), y); roll = -Math.atan2(neck.x - h.x, y); lean = min(.4, max(-1.3, lean)) - b.hips.rotation.x; twist = -b.hips.rotation.y; }
     b.spine.rotation.set(lean * .55, twist * .45, roll * .5); b.chest.rotation.set(lean * .45 + breath, twist * .55, roll * .5); b.neck.rotation.set(0, 0, 0);
     root.updateMatrixWorld(); if (tracked) q0.copy(tracked.head.q); else q0.setFromEuler(eu.set(sin(this.t * .6) * .03 - (this.nod || 0), this.yaw + (this.lookYaw || 0) + sin(this.t * .37) * .06 * (1 - move), 0, 'YXZ'));
     b.chest.getWorldQuaternion(q1).invert(); q0.premultiply(q1); b.neck.quaternion.identity().slerp(q0, .4); b.head.quaternion.copy(q1.copy(b.neck.quaternion).invert()).multiply(q0); if (this.fall) { b.neck.quaternion.identity(); b.head.quaternion.identity(); }
     this.#legs(); this.#arms(dt, tracked, move, run, ph, cut); this.#springs(dt); this.#fingers(dt, tracked);
     const bl = this.t % 3.7 < .12; if (bl !== this.blink) this.model.setBlink(this.blink = bl); this.trail.update(this.sword, root, dt);
-    if (this.whirl || this.gust) { const g = this.gust ||= makeGust(), w = this.whirl; if (!g.parent) root.add(g); wind.value = this.t; g.visible = w > 1; g.children[2].visible = w === 2; ['handR', 'handL'].forEach((n, i) => { const m = g.children[i]; m.visible = w === 3; if (m.visible) { root.worldToLocal(b[n].getWorldPosition(m.position)); m.position.y += .12; } }); if (w === 2 && !tracked && !this.local) this.model.group.rotation.y = this.t * 24; }
+    if (this.whirl || this.gust) { const g = this.gust ||= makeGust(), w = this.whirl; if (!g.parent) root.add(g); wind.value = this.t; g.visible = w === 3; ['handR', 'handL'].forEach((n, i) => { const m = g.children[i]; m.visible = w === 3; if (m.visible) { root.worldToLocal(b[n].getWorldPosition(m.position)); m.position.y += .12; } }); if (w === 2 && !tracked && !this.local) this.model.group.rotation.y = this.t * 24; }
   }
   #feet(dt, v, run) {
     const S = this.scale, moving = v > .25, duty = mix(.62, .38, run), f = max(.85, v * duty / mix(.54, .84, run)); this.airK += ((this.air ? 1 : 0) - this.airK) * damp(this.air ? 9 : 16, dt); if (moving) this.phase = (this.phase + f * dt) % 1;
@@ -103,7 +106,8 @@ export class Avatar {
       ux = move * swing * mix(.42, .85, run) + sin(this.t * 1.1 + s) * .02; uz = .13 + .05 * run; el = mix(.16, mix(.35 + .15 * swing, 1.65, run), move); const A = this.airK; ux = mix(ux, s > 0 ? .5 : -.35, A); uz = mix(uz, .95, A); el = mix(el, .7, A) + this.hunch * .5; uz += this.hunch * .55; ux += this.hunch * .8;
       if (!move && !A && this.stance === 'cross') { ux = .62; uz = -.12; el = 1.75; } if (!move && !A && this.stance === 'hip' && s < 0) { ux = -.42; uz = .75; el = 1.55; } if (this.stance === 'wave' && s > 0) { ux = .3; uz = 2.2; el = .75 + sin(this.t * 7) * .35; }
       if (this.sword.visible && s > 0 && !this.fall) { const g = 1 - run * .6; ux = mix(ux, .42, g); uz = mix(uz, .22, g); el = mix(el, .95, g); wx = -.15; } if (cut && !this.fall && s === (this.swing?.side || 1)) [ux, uz, el, wx] = cut; else if (this.arms) [ux, uz, el] = this.arms === 'steer' ? [.95, -.12, .7] : [1.15 + .45 * sin(this.t * 3.4 + (s > 0 ? 0 : PI)), .55 + .3 * cos(this.t * 3.4), .5]; else if (this.whirl) [ux, uz, el] = this.whirl === 1 ? [this.t * 21 + (s > 0 ? 0 : PI), .3, .1] : this.whirl === 2 ? [0, 1.5, .1] : [.1, 2.75, .2]; else if (this.fist && !this.sword.visible && !run && !this.fall) { ux = .55; uz = .1; el = 1.75; } // guard up
-      const k = this.whirl === 1 ? 1 : damp(cut ? 40 : 16, dt); q0.setFromEuler(eu.set(ux, 0, s * uz, 'ZXY')); up.quaternion.slerp(q0, k); q0.setFromEuler(eu.set(el, this.stance === 'cross' && !move ? s * 1.0 : this.stance === 'hip' && s < 0 && !move ? -s * .9 : 0, 0, 'YXZ')); fo.quaternion.slerp(q0, k); q0.setFromEuler(eu.set(wx, 0, 0)); ha.quaternion.slerp(q0, k);
+      const A2 = !this.fall && this.actK; if (A2) { const o = s > 0 ? 1 : 4; ux = mix(ux, A2[o], A2.w); uz = mix(uz, A2[o + 1], A2.w); el = mix(el, A2[o + 2], A2.w); wx = mix(wx, 0, A2.w); }
+      const k = this.whirl === 1 && !A2 ? 1 : damp(cut || A2 ? 40 : 16, dt); q0.setFromEuler(eu.set(ux, 0, s * uz, 'ZXY')); up.quaternion.slerp(q0, k); q0.setFromEuler(eu.set(el, this.stance === 'cross' && !move ? s * 1.0 : this.stance === 'hip' && s < 0 && !move ? -s * .9 : 0, 0, 'YXZ')); fo.quaternion.slerp(q0, k); q0.setFromEuler(eu.set(wx, 0, 0)); ha.quaternion.slerp(q0, k);
     }
   }
   #springs(dt) { // hair, coat tails and sash trail behind the movement
@@ -111,10 +115,12 @@ export class Avatar {
     const tx = max(-.9, min(.7, lz * .13 - this.dipV * .12)) + wind, tz = max(-.5, min(.5, -lx * .09 - yr * .03)) + wind * .6; for (let i = 0; i < n; i++) { h.vx += ((tx - h.x) * 70 - h.vx * 9) * d; h.vz += ((tz - h.z) * 70 - h.vz * 9) * d; h.x += h.vx * d; h.z += h.vz * d; }
     const b = this.b; b.tail.rotation.set(h.x, 0, h.z); b.hair.rotation.set(h.x * .35, 0, h.z * .4); b.cloth.rotation.set(h.x * .8, 0, h.z * .7); for (const p of this.gear) { if (p.sway) p.object.rotation.set(max(-1.1, h.x * 1.1 - .03), 0, h.z * .5); if (p.sheath) p.object.visible = !this.sword.visible; }
   }
-  #fingers(dt, tr) { for (const [n, s] of [['R', 1], ['L', -1]]) { const w = tr?.hands?.[n]?.curl ?? (n === 'R' && this.sword.visible || this.fist || this.swing?.side ? 1 : .22 + this.run * .5), c = this.curl[n] += (w - this.curl[n]) * damp(18, dt); for (let i = 0; i < 5; i++) { const point = tr?.hands?.[n]?.point && i === 1 ? .1 : 1; this.b[`f${i}a${n}`].rotation.z = -s * c * (i ? 1.35 : .5) * point; this.b[`f${i}b${n}`].rotation.z = -s * c * (i ? 1.7 : .9) * point; } } }
+  #fingers(dt, tr) { for (const [n, s] of [['R', 1], ['L', -1]]) { const w = tr?.hands?.[n]?.curl ?? (n === 'R' && this.sword.visible || this.fist || this.swing?.side ? 1 : this.actK ? .5 : .22 + this.run * .5), c = this.curl[n] += (w - this.curl[n]) * damp(18, dt); for (let i = 0; i < 5; i++) { const point = tr?.hands?.[n]?.point && i === 1 ? .1 : 1; this.b[`f${i}a${n}`].rotation.z = -s * c * (i ? 1.35 : .5) * point; this.b[`f${i}b${n}`].rotation.z = -s * c * (i ? 1.7 : .9) * point; } } }
   dispose() { this.wear([]); this.model.dispose(); this.shade.geometry.dispose(); this.shade.material.dispose(); this.root.removeFromParent(); this.trail.mesh.removeFromParent(); this.trail.mesh.geometry.dispose(); this.trail.mesh.material.dispose(); this.sword.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }
 }
 function pose(m, k) { const e = (x) => x * x * (3 - 2 * x), l = (a, b, t) => a.map((x, i) => mix(x, b[i], t)); return k < .3 ? m[0] : k < .5 ? l(m[0], m[1], e((k - .3) / .2)) : k < .7 ? l(m[1], m[2], e((k - .5) / .2)) : m[2]; }
+/** The pose of a move at this moment, eased between its keys; w fades it in and out of whatever the body was doing. */
+function keyed(a, dt) { const c = a.move, k = min(1, (c.t += dt) / c.dur); if (c.t >= c.dur) { a.move = null; return null; } let i = 0; while (i < c.keys.length - 2 && k >= c.keys[i + 1][0]) i++; const p = c.keys[i], q = c.keys[i + 1], e = ss(p[0], q[0], k), o = p.map((v, j) => mix(v, q[j], e)); o.w = min(ss(0, .07, c.t), ss(0, .18, c.dur - c.t)); return o; }
 /** Turns a bone to a world rotation. */
 function setWorld(bone, q) { bone.parent.getWorldQuaternion(q0).invert(); bone.quaternion.copy(q0).multiply(q); bone.updateWorldMatrix(false, true); }
 const X = V(), Y = V(), Z = V(), E = V(), D = V(), P = V(), O = V(), qa = Q();

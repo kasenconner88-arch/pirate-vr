@@ -1,4 +1,4 @@
-import { ITEMS, STATS, QUESTS, UNLOCKS, ISLES, FRUITS, ROLL, TITLES } from './data.js';
+import { ITEMS, STATS, QUESTS, UNLOCKS, ISLES, FRUITS, ROLL, TITLES, CHEST } from './data.js';
 // The player's level, stats, money, belongings and settings. Pure rules and one JSON save: nothing here draws or knows about VR.
 const KEY = 'pirate-vr.progress.v2', { floor, max, min, round } = Math;
 export const POINTS = 3, SLOTS = { melee: 'melee', sword: 'sword', accessory: 'accessory' };
@@ -6,11 +6,12 @@ export const POINTS = 3, SLOTS = { melee: 'melee', sword: 'sword', accessory: 'a
 export const required = (level) => { const n = level - 1; return round(25 + 15 * n + 3.2 * n * n); };
 /** Mastery exp needed to leave a mastery level: about 20 bandits to reach 20, 90 to reach 50, 180 to reach 75. */
 export const masteryNeed = (level) => 6 + .6 * level;
-const fresh = () => ({ v: 3, level: 1, exp: 0, cash: 0, points: 0, stats: { melee: 0, defense: 0, sword: 0 }, items: { combat: 1 }, mastery: {}, equipped: { melee: 'combat', sword: null, accessory: null }, quest: null, boostUntil: 0, isle: 'rookie', rollAt: 0, titles: {}, title: null, settings: { music: 2, sounds: 3, turn: 1, punch: 1 } });
+const fresh = () => ({ v: 3, level: 1, exp: 0, cash: 0, points: 0, stats: { melee: 0, defense: 0, sword: 0 }, items: { combat: 1 }, mastery: {}, equipped: { melee: 'combat', sword: null, accessory: null }, quest: null, boostUntil: 0, isle: 'rookie', rollAt: 0, chests: {}, titles: {}, title: null, settings: { music: 2, sounds: 3, turn: 1, punch: 1 } });
 const whole = (v, d = 0, top = 1e15) => Number.isFinite(v) ? min(top, max(0, floor(v))) : d;
 /** Turns anything read from storage into a valid state, so a damaged or older save never breaks the game. */
 export function clean(raw) {
   const s = fresh(), r = raw && typeof raw === 'object' ? raw : {}; s.level = max(1, whole(r.level, 1, 4000)); s.exp = min(required(s.level) - 1, whole(r.exp)); s.cash = whole(r.cash); s.points = whole(r.points); s.boostUntil = whole(r.boostUntil); s.rollAt = min(whole(r.rollAt), Date.now() + ROLL.wait * 36e5); /* a wrong clock never locks you out for longer than one wait */
+  for (const [k, t] of Object.entries(r.chests && typeof r.chests === 'object' ? r.chests : {}).slice(0, 40)) if (/^[a-z]+\d$/.test(k)) s.chests[k] = min(whole(t), Date.now() + CHEST.wait * 1000);
   if (typeof r.isle === 'string' && Object.hasOwn(ISLES, r.isle)) s.isle = r.isle; for (const t in TITLES) if (r.titles?.[t]) s.titles[t] = 1; if (s.titles[r.title]) s.title = String(r.title);
   for (const k in STATS) s.stats[k] = whole(r.stats?.[k]); s.stats.melee += whole(r.stats?.fruit); /* Fruit was a stat of its own once */ for (const k in s.settings) s.settings[k] = whole(r.settings?.[k], s.settings[k], 3);
   for (const id in ITEMS) { const n = whole(r.items?.[id], 0, ITEMS[id].kind === 'item' ? 9999 : 1); if (n) s.items[id] = n; if (ITEMS[id].kind === 'melee' && r.mastery?.[id]) s.mastery[id] = whole(r.mastery[id]); }
@@ -38,7 +39,7 @@ export class Progress {
   // ---- growing ----
   gain(exp, cash = 0) {
     const s = this.s, e = round(exp * (this.boosted ? 2 : 1) * (1 + this.buff('exp') / 100)), c = round(cash * (1 + this.buff('cash') / 100)), from = s.level; s.exp += e; s.cash += c;
-    while (s.exp >= required(s.level)) { s.exp -= required(s.level); s.level++; s.points += POINTS; } this.tell('gain', { exp: e, cash: c }); if (s.level > from) this.tell('level', { level: s.level, points: (s.level - from) * POINTS }); for (const l in UNLOCKS) if (from < l && s.level >= l) this.tell('unlock', { level: l, island: UNLOCKS[l] }); this.save(); return e;
+    while (s.exp >= required(s.level)) { s.exp -= required(s.level); s.level++; s.points += POINTS; } this.tell('gain', { exp: e, cash: c, twice: this.boosted }); if (s.level > from) this.tell('level', { level: s.level, points: (s.level - from) * POINTS }); for (const l in UNLOCKS) if (from < l && s.level >= l) this.tell('unlock', { level: l, island: UNLOCKS[l] }); this.save(); return e;
   }
   mastery(id) { let exp = this.s.mastery[id] || 0, level = 1; while (level < 100 && exp >= masteryNeed(level)) exp -= masteryNeed(level++); return level; }
   /** Practice with the style you are wearing. */
