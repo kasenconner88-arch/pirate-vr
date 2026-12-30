@@ -81,7 +81,7 @@ export function growNature({ group, area: [X0, Z0, W, D], terrain, trees, spot, 
 
   // ---- trees: palms by the shore, pines to the north, oaks and birches in between ----
   const kinds = { oak: [broadleaf(rnd, {}), barkM, '#6b4a36', ['#4f9a3c', '#3f8a3e', '#5da345']], oak2: [broadleaf(rnd, { h: 3, r: .36, wide: 1.85, tall: 1, limbs: 7, cards: 126, size: 1.3 }), barkM, '#5e4030', ['#3c8a48', '#4a9440']], birch: [broadleaf(rnd, { h: 4.4, r: .17, wide: 1.05, tall: 1.6, limbs: 6, cards: 92, size: .95 }), birchM, '#ffffff', ['#8dbb45', '#a5bf4a', '#79ae48']], pine: [pine(rnd), barkM, '#6a4532', ['#2f7a50', '#2a6c4c', '#38845a']], palm: [palm(rnd), barkM, '#a58763', ['#5fae45', '#74b84a']], ...(trees.some(t => t[2] === 'vine') && { vine: [broadleaf(rnd, { h: 10.5, r: .72, wide: 3.7, tall: 2.6, limbs: 7, cards: 150, size: 2.9, vines: 30 }), barkM, '#7a4a3c', ['#3f7d3a', '#377040', '#4b8a3e']] }) }, sets = {}, kindOf = ([x, z, own], i) => own || (terrain(x, z) < -2 ? 'palm' : z < -36 || (i % 9 === 4) ? 'pine' : ['oak', 'oak2', 'birch', 'oak'][i % 4]);
-  trees.forEach((t, i) => { const [x, z] = t, y = terrain(x, z), k = kindOf(t, i); (sets[k] ||= []).push(at(x, y - .08 + (t[3] || 0), z, i * 2.4, (rnd() - .5) * .1, (rnd() - .5) * .1, .92 + rnd() * .5)); });
+  trees.forEach((t, i) => { const [x, z] = t, y = terrain(x, z), k = kindOf(t, i); (sets[k] ||= []).push(at(x, y - .08 + (t[3] || 0), z, i * 2.4, (rnd() - .5) * .1, (rnd() - .5) * .1, t[4] = .92 + rnd() * .5)); }); // t[4]: how big it grew, for whoever makes it solid
   for (const [k, L] of Object.entries(sets)) { const [[t, l], m, c, lc] = kinds[k]; inst(t, m, L, c); inst(l, crownM, L, lc); }
 
   // ---- things that stand and lie on the ground ----

@@ -29,7 +29,8 @@ export class Melee {
   force(n, sword) { const last = n === (sword ? M1.sword : M1.string) - 1; return { push: last ? M1.shove : .6, stun: sword || this.style.price ? M1.stun : 0, heavy: last }; }
   get style() { return ITEMS[this.w.progress.s.equipped.melee]; }
   left(a) { return this.wait.get(a.name) || 0; }
-  damage(power = 1) { return Math.round(this.w.progress.damage('melee', this.style.fist * power)); }
+  /** Without power: a punch, which grows with Melee. With it: a fruit's move, which grows with Fruit. */
+  damage(power) { return Math.round(power === undefined ? this.w.progress.damage('melee', this.style.fist) : this.w.progress.damage('fruit', this.style.fist * power)); }
   // ---- fists ----
   #fists(dt) {
     const { rig, pointers, combat, me, progress } = this.w, fast = PUNCH[progress.s.settings.punch][1], c = this.style.color;

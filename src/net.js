@@ -3,6 +3,7 @@ import { Avatar } from './avatar.js';
 import { cleanLook, OPTIONS } from './character.js';
 import { gearFor } from './gear.js';
 import { ITEMS } from './data.js';
+import { WORN } from './progress.js';
 import { ground, SEA } from './island.js';
 import { SHOW } from './skills.js';
 import { sfx } from './audio.js';
@@ -54,7 +55,7 @@ export class Net {
     const { a } = f, w = this.w, p = list(s.p).map(v => num(v)), flag = num(s.f, 255), near = hypot(a.pos.x - w.pos.x, a.pos.z - w.pos.z);
     f.from.copy(a.pos); f.to.set(p[0] || 0, p[1] || 0, p[2] || 0); f.k = 0; f.yaw = p[3] || 0; a.scale = min(1.28, max(.84, p[4] || 1)); if (f.from.distanceTo(f.to) > 4) { a.place(f.to.x, f.to.y, f.to.z, f.yaw); f.k = 1; }
     const air = !!(flag & AIR); if (air !== a.air) air ? a.jump() : a.land(4); a.sword.visible = !!(flag & SWORD); a.downed = !!(flag & DOWN); if (!a.downed) a.faded = false; a.fist = !!(flag & FIST); f.xr = !!(flag & XR); a.whirl = flag >> 5 & 3; const b = list(s.w); f.sails = b.length === 4 && b.every(Number.isFinite) ? b.map(v => num(v)) : null; a.arms = f.sails?.[3] ? 'steer' : air && a.pos.y < SEA - 1 ? 'swim' : null;
-    const look = cleanLook(s.look), key = JSON.stringify(look), g = list(s.g), gear = { sword: own(g[0], 'sword'), accessory: own(g[1], 'accessory'), melee: own(g[2], 'melee') || 'combat' }, wear = JSON.stringify(gear) + look.hair;
+    const look = cleanLook(s.look), key = JSON.stringify(look), g = list(s.g), gear = { sword: own(g[0], 'sword'), accessory: [...new Set(list(g[1]))].filter(a => own(a, 'accessory')).slice(0, WORN), melee: own(g[2], 'melee') || 'combat' }, wear = JSON.stringify(gear) + look.hair;
     if (key !== f.look && f.since > 1) { f.look = key; f.since = 0; a.setLook(look); } if (wear !== f.wear) { f.wear = wear; if (gear.sword) a.setSword(ITEMS[gear.sword].model); a.wear(gearFor(gear, look.hair)); }
     const lv = Math.floor(max(1, num(s.lv, 4000))); if (lv !== f.lv) { f.lv = lv; this.#untag(f); f.tag = this.label(`Player ${f.n} [Lv. ${lv}]`); a.root.add(f.tag); }
     if (s.s !== f.s) { f.s = s.s; if (!f.xr) (a.sword.visible ? a.attack() : a.punch()); if (near < 12) sfx.swing(.5, a.pos); } if (s.d !== f.d) { f.d = s.d; w.ghosts.spawn(a.model, OPTIONS.skin[look.skin]); sfx.dash(a.pos); }

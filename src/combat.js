@@ -63,7 +63,7 @@ export class Combat {
   #blow(a, dt) {
     if (!a.act.step) { this.#slam(a, dt); return; }
     const C = a.def.combo, act = a.act, me = this.w.me, dx = me.pos.x - a.pos.x, dz = me.pos.z - a.pos.z, d = hypot(dx, dz), last = act.step === C.hits; act.t += dt; let over = act.t > C.windup + C.window; if (act.t >= C.windup && !act.heard) { act.heard = true; if (d < 20) sfx.swing(.8, a.pos); if (a.stun > 0 && !a.def.boss) over = true; /* held on the very moment of the blow: it fails */ }
-    if (!over && act.t >= C.windup && !this.out && d < C.reach + .15 && abs(me.pos.y - a.pos.y) < 1 && abs(wrap(Math.atan2(-dx, -dz) - a.yaw)) < .9) { over = true; if (ITEMS[this.p.s.equipped.melee].elemental && this.p.s.level > a.def.level && !a.def.boss) { this.w.melee.show('Cinder Flurry', 'hit', V(me.pos.x, me.pos.y + 1.1, me.pos.z)); this.calm = 0; } /* fists pass through living fire */ else { this.hurt(a.def.damage); if (last) this.w.shove(dx / (d || 1), dz / (d || 1), C.knockback, C.knockTime); } }
+    if (!over && act.t >= C.windup && !this.out && d < C.reach && abs(me.pos.y - a.pos.y) < 1 && abs(wrap(Math.atan2(-dx, -dz) - a.yaw)) < .9) { over = true; if (ITEMS[this.p.fruit]?.elemental && this.p.s.level > a.def.level && !a.def.boss) { this.w.melee.show('Cinder Flurry', 'hit', V(me.pos.x, me.pos.y + 1.1, me.pos.z)); this.calm = 0; } /* fists pass through living fire */ else { this.hurt(a.def.damage); if (last) this.w.shove(dx / (d || 1), dz / (d || 1), C.knockback, C.knockTime); } }
     if (over) { a.act = null; a.since = 0; a.rest = last ? C.finisher : C.cooldown; a.step = last ? 1 : act.step + 1; }
   }
   /** A bandit in somebody else's game: he does what the host's bandit does. */
@@ -87,15 +87,15 @@ export class Combat {
       if (a.mode === 'wander' && here && d < a.def.aggro) { a.mode = 'fight'; a.rest = .5 + random(); } if (a.mode === 'fight' && !here) { a.mode = 'wander'; a.goal = null; a.wait = 1; a.swing = a.act = null; a.step = 1; a.hp = a.def.hp; a.by.clear(); }
       if (a.mode === 'fight') {
         const C = a.def.combo, act = a.act; a.since += dt; if (!act && (a.since > C.reset || d > C.reach + 1)) a.step = 1;
-        if (act) { if (act.t < C.windup * .8) face(dx, dz, 5); this.#blow(a, dt); }
+        if (act) { if (act.t < C.windup * .8) face(dx, dz, 5); if (act.step && act.t < C.windup && d > C.close && !(a.stun > 0 && a.grade > 1)) go(dx, dz, 3.3); /* he steps into the punch, so his fist arrives where you are hit */ this.#blow(a, dt); }
         else { // everyone who is close enough may swing, whatever the others do
-          const held = a.stun > 0 ? a.grade : 0, want = C.reach - .25; if (held < 2) { face(dx, dz, 9); if (d > want + .15) go(dx, dz, min(3.3, 1.2 + (d - want) * 2)); else if (d < want - .5) go(-dx, -dz, 1.4); }
+          const held = a.stun > 0 ? a.grade : 0, want = C.close; if (held < 2) { face(dx, dz, 9); if (d > want + .15) go(dx, dz, min(3.3, 1.2 + (d - want) * 2)); else if (d < want - .5) go(-dx, -dz, 1.4); }
           const start = (step) => { a.act = { t: 0, step }; a.blows = (a.blows || 0) + 1; a.swing = null; }; if (!held && a.def.slam && a.cool <= 0 && a.rest <= 0 && d < a.def.slam.reach - 1) start(0); else if (!held && d < C.reach && a.rest <= 0) { start(a.step); a.punch(C.windup * 2, a.step === C.hits ? 2 : undefined); } // the blow is halfway through the movement
         }
       } else { if (a.wait > 0) a.wait -= dt; else { a.goal ||= V(a.home0.x + (random() - .5) * 12, 0, a.home0.z + (random() - .5) * 12); const gx = a.goal.x - a.pos.x, gz = a.goal.z - a.pos.z; if (hypot(gx, gz) < .5) { a.goal = null; a.wait = 2 + random() * 5; } else { face(gx, gz, 4); go(-sin(a.yaw), -cos(a.yaw), 1.3); } } }
       const apart = (p, r) => { const x = a.pos.x - p.x, z = a.pos.z - p.z, l = hypot(x, z) || .01; if (l < r) { a.pos.x += x / l * (r - l) * .5; a.pos.z += z / l * (r - l) * .5; } }; for (const p of [this.w.me, ...this.w.net.prey]) apart(p.pos, .75); for (const b of this.bandits) if (b !== a && !b.gone && !b.downed) apart(b.pos, .95);
     }
-    collide(a.pos); const F = a.field, x = a.pos.x - F.x, z = a.pos.z - F.z, l = hypot(x, z), R = F.r + 1; if (l > R) { a.pos.x = F.x + x / l * R; a.pos.z = F.z + z / l * R; } if (ground(a.pos.x, a.pos.z, a.pos.y) < SEA) { a.pos.x = ox; a.pos.z = oz; a.goal = null; } /* they do not swim */ this.#show(a);
+    collide(a.pos); const F = a.field, x = a.pos.x - F.x, z = a.pos.z - F.z, l = hypot(x, z), R = F.r + 1; if (l > R) { a.pos.x = F.x + x / l * R; a.pos.z = F.z + z / l * R; } const up = ground(a.pos.x, a.pos.z, a.pos.y); if (up < SEA || up - a.pos.y > .55) { a.pos.x = ox; a.pos.z = oz; a.goal = null; } /* they do not swim, nor climb walls and rocks */ this.#show(a);
   }
   update(dt, xr) {
     this.#blade(dt, xr); this.calm += dt; if (this.calm > 5 && !this.out) this.hp = min(this.p.maxHp, this.hp + .12 * this.p.maxHp * dt); this.hp = min(this.hp, this.p.maxHp); this.tired += dt; if (this.tired > ENERGY.delay) { this.empty = false; this.energy += ENERGY.perSecond * (this.w.air ? ENERGY.air : 1) * this.p.maxEnergy * dt; } if (this.refill && this.calm > 4) { this.refill = false; this.energy = this.p.maxEnergy; } this.energy = min(this.energy, this.p.maxEnergy);

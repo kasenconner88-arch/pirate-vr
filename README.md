@@ -29,15 +29,18 @@ A WebXR game for Meta Quest. It is a static site with no build step: host the fo
 | Walk / run | Left stick / press it | WASD / Shift |
 | Dash | Click the right stick (30 energy) | |
 | Turn / look | Right stick | Drag |
-| Jump | A | Space |
+| Jump, and once more in the air | A | Space |
+| Slots at the bottom: fists, fruit, sword | X for the next one | 1, 2, 3 |
 | Draw or sheathe sword (buy one from the Sword Seller first) | Right grip | E |
 | Attack | Swing the sword, or punch with it sheathed | Click or F |
-| Fruit moves | B for the next slot, right trigger to use it | Z, X, C, V (Spin: Z, F, X, C; hold Z for a stronger Razor Wind) |
+| Fruit moves | B for the next slot, right trigger to use it | Z, X, C, V (Spin: Z, X, C, F; hold Z for a stronger Razor Wind) |
 | Sail (get the free Dinghy from a Boat Seller, then point at it) | Left stick, A to let go | WASD, Space to let go |
 | Fruit in your hand: eat, store, drop | Menu | G |
 | Menu | Menu button | M |
-| Health, energy, Exp, quest | Left side of your view | Left side of the screen |
+| Stats and Items buttons | Left side: point and pull the trigger | Left side: click |
 | Buttons on the boards | Point and pull the trigger | Click |
+
+You have the power of one fruit at a time. Eating uses the fruit up, and eating another replaces the first for good. Up to four accessories can be worn at once.
 
 Whoever has eaten a fruit can never swim again: deep water takes a quarter of their health every second.
 
@@ -50,9 +53,13 @@ Whoever has eaten a fruit can never swim again: deep water takes a quarter of th
 
 The numbers are `M1`, `ENEMIES` and the abilities' `stun` in `src/data.js`.
 
+Stat points: Melee (punches and energy), Defense (health), Sword (cuts), Fruit (fruit moves). Refund gives every point back.
+
+Bandits, monkeys and gorillas in range punch every 0.7 to 1 second and reach 9 to 10 studs. The Gorilla King is back 2 minutes after a defeat.
+
 Fruit moves with a star unlock by beating enemies with that fruit equipped.
 
-The menu font is Merriweather, the messages use Source Sans 3 (both SIL Open Font License 1.1).
+The menu font is Merriweather, the messages and on-screen panels use Source Sans 3 (both SIL Open Font License 1.1).
 
 ## Music credits
 
